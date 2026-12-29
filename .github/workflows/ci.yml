@@ -8,10 +8,11 @@ on:
 
 permissions:
   contents: read
+  security-events: write
 
 jobs:
   backend:
-    name: Backend (Java 25 + Spring Boot 4 + PG17)
+    name: Backend (Java 25 + Spring Boot 4 + PG17 RLS)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -22,7 +23,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-home-cache-cleanup: true
-      - name: Run Spotless, NullAway, Modulith, PG17 Integration Tests & JaCoCo
+      - name: Run Spotless, NullAway, Modulith, PG17 RLS & Leak Suite, Concurrency, JaCoCo
         working-directory: backend
         run: ./gradlew check --no-daemon
 
@@ -40,3 +41,43 @@ jobs:
         run: |
           npm ci
           npm run check
+
+  openapi-breaking-check:
+    name: OpenAPI Compatibility (oasdiff)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: oasdiff/oasdiff-action/breaking@v0.0.21
+        with:
+          base: origin/main:openapi/openapi.yaml
+          revision: openapi/openapi.yaml
+
+  terraform-lint:
+    name: Terraform Validate & Checkov Security Scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+      - name: Terraform fmt & validate
+        run: |
+          terraform fmt -check -recursive infra/terraform
+          terraform -chdir=infra/terraform/environments/prod init -backend=false
+          terraform -chdir=infra/terraform/environments/prod validate
+          terraform -chdir=infra/terraform/environments/staging init -backend=false
+          terraform -chdir=infra/terraform/environments/staging validate
+      - name: Checkov IaC scan
+        uses: bridgecrewio/checkov-action@v12
+        with:
+          directory: infra/terraform
+          soft_fail: true
+
+  dependency-review:
+    name: Dependency Review
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/dependency-review-action@v4

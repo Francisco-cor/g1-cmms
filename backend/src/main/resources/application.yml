@@ -41,3 +41,8 @@ management:
     web:
       exposure:
         include: health,info,metrics,prometheus
+  otlp:
+    metrics:
+      export:
+        enabled: ${OTEL_METRICS_ENABLED:false}
+        url: ${OTEL_EXPORTER_OTLP_ENDPOINT:http://localhost:4318}/v1/metrics

@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://g1-cmms.dev/schemas/com.g1.cmms.tenant.deleted/v1.0.json",
+  "title": "TenantDeleted CloudEvent v1.0",
+  "type": "object",
+  "required": ["specversion", "id", "source", "type", "tenantid", "dataschema", "time", "data"],
+  "properties": {
+    "specversion": { "const": "1.0" },
+    "id": { "type": "string", "format": "uuid" },
+    "source": { "const": "/g1-cmms" },
+    "type": { "const": "com.g1.cmms.tenant.deleted" },
+    "tenantid": { "type": "string", "format": "uuid" },
+    "dataschema": { "type": "string", "format": "uri" },
+    "time": { "type": "string", "format": "date-time" },
+    "data": {
+      "type": "object",
+      "required": ["tenantId", "s3Prefix", "deletedBy"],
+      "properties": {
+        "tenantId": { "type": "string", "format": "uuid" },
+        "s3Prefix": { "type": "string" },
+        "deletedBy": { "type": "string" }
+      }
+    }
+  }
+}

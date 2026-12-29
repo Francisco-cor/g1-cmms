@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://g1-cmms.dev/schemas/com.g1.cmms.workorder.completed/v1.0.json",
+  "title": "WorkOrderCompleted CloudEvent v1.0",
+  "type": "object",
+  "required": ["specversion", "id", "source", "type", "tenantid", "dataschema", "time", "data"],
+  "properties": {
+    "specversion": { "const": "1.0" },
+    "id": { "type": "string", "format": "uuid" },
+    "source": { "const": "/g1-cmms" },
+    "type": { "const": "com.g1.cmms.workorder.completed" },
+    "tenantid": { "type": "string", "format": "uuid" },
+    "dataschema": { "type": "string", "format": "uri" },
+    "time": { "type": "string", "format": "date-time" },
+    "data": {
+      "type": "object",
+      "required": ["workOrderId", "number", "assetId", "downtimeMin"],
+      "properties": {
+        "workOrderId": { "type": "string", "format": "uuid" },
+        "number": { "type": "string" },
+        "assetId": { "type": "string", "format": "uuid" },
+        "failureModeId": { "type": ["string", "null"], "format": "uuid" },
+        "downtimeMin": { "type": "integer", "minimum": 0 }
+      }
+    }
+  }
+}

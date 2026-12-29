@@ -1,0 +1,23 @@
+name: Nightly OWASP ZAP DAST
+
+on:
+  schedule:
+    - cron: "0 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  zap-baseline:
+    if: vars.STAGING_BASE_URL != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run OWASP ZAP API Baseline Scan
+        uses: zaproxy/action-api-scan@v0.7.0
+        with:
+          target: ${{ vars.STAGING_BASE_URL }}/api/v1
+          format: openapi
+          fail_action: true

@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://g1-cmms.dev/schemas/com.g1.cmms.inventory.below_reorder/v1.0.json",
+  "title": "PartBelowReorderPoint CloudEvent v1.0",
+  "type": "object",
+  "required": ["specversion", "id", "source", "type", "tenantid", "dataschema", "time", "data"],
+  "properties": {
+    "specversion": { "const": "1.0" },
+    "id": { "type": "string", "format": "uuid" },
+    "source": { "const": "/g1-cmms" },
+    "type": { "const": "com.g1.cmms.inventory.below_reorder" },
+    "tenantid": { "type": "string", "format": "uuid" },
+    "dataschema": { "type": "string", "format": "uri" },
+    "time": { "type": "string", "format": "date-time" },
+    "data": {
+      "type": "object",
+      "required": ["partId", "sku", "remainingQty", "reorderPoint"],
+      "properties": {
+        "partId": { "type": "string", "format": "uuid" },
+        "sku": { "type": "string" },
+        "remainingQty": { "type": "integer", "minimum": 0 },
+        "reorderPoint": { "type": "integer", "minimum": 0 }
+      }
+    }
+  }
+}

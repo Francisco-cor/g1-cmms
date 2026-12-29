@@ -1,0 +1,11 @@
+[%autowidth.stretch, cols="h,a"]
+|===
+|Base package
+|`com.g1.cmms.pilot`
+|Spring components
+|_Controllers_
+
+* `c.g.c.p.PilotOperationsController`
+|Bean references
+|* `c.g.c.a.AssetFacade` (in Assets)
+|===

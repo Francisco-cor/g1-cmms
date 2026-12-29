@@ -3,11 +3,26 @@
 |Base package
 |`com.g1.cmms.integration`
 |Spring components
-|_Event listeners_
+|_Controllers_
+
+* `c.g.c.i.SuggestionController`
+
+_Services_
+
+* `c.g.c.i.OutboxService`
+
+_Event listeners_
 
 * `c.g.c.i.DomainEventRelay`
+
+_Others_
+
+* `c.g.c.i.NotificationChannel` (via `c.g.c.i.PilotNotificationAdapter`)
 |Events listened to
 |* `c.g.c.i.PartBelowReorderPointEvent` 
+* `c.g.c.w.WorkOrderCompletedEvent` 
+* `c.g.c.w.WorkOrderCreatedEvent` 
+* `c.g.c.i.PartBelowReorderPointEvent` 
 * `c.g.c.w.WorkOrderCompletedEvent` 
 * `c.g.c.w.WorkOrderCreatedEvent` 
 |===

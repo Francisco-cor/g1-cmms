@@ -7,7 +7,9 @@
 
 * `c.g.c.w.WorkOrderFacade` (via `c.g.c.w.internal.WorkOrderService`)
 |Bean references
-|* `c.g.c.a.AssetFacade` (in Assets)
+|* `c.g.c.t.IdempotencyService` (in Tenancy)
+* `c.g.c.a.AssetFacade` (in Assets)
 * `c.g.c.i.InventoryFacade` (in Inventory)
 * `c.g.c.t.CounterService` (in Tenancy)
+* `c.g.c.t.AuditService` (in Tenancy)
 |===

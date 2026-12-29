@@ -24,6 +24,7 @@ System_Boundary("G1CmmsApplication_boundary", "G1CmmsApplication", $tags="") {
 
 }
 
+Rel(G1CmmsApplication.G1CmmsApplication.Tenancy, G1CmmsApplication.G1CmmsApplication.Shared, "depends on", $techn="", $tags="", $link="")
 Rel(G1CmmsApplication.G1CmmsApplication.Assets, G1CmmsApplication.G1CmmsApplication.Shared, "depends on", $techn="", $tags="", $link="")
 Rel(G1CmmsApplication.G1CmmsApplication.Assets, G1CmmsApplication.G1CmmsApplication.Tenancy, "depends on", $techn="", $tags="", $link="")
 

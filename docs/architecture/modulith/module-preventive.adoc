@@ -5,6 +5,7 @@
 |Bean references
 |* `c.g.c.a.AssetFacade` (in Assets)
 * `c.g.c.w.WorkOrderFacade` (in Workorders)
+* `c.g.c.t.TenantJobRunner` (in Tenancy)
 |Events listened to
 |* `c.g.c.a.MeterReadingRecordedEvent` 
 |===

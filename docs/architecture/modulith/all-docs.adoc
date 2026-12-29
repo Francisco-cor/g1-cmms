@@ -13,6 +13,10 @@ include::module-tenancy.adoc[]
 plantuml::module-assets.puml[,,format=svg]
 include::module-assets.adoc[]
 
+== Demo
+plantuml::module-demo.puml[,,format=svg]
+include::module-demo.adoc[]
+
 == Inventory
 plantuml::module-inventory.puml[,,format=svg]
 include::module-inventory.adoc[]
@@ -20,6 +24,10 @@ include::module-inventory.adoc[]
 == Reporting
 plantuml::module-reporting.puml[,,format=svg]
 include::module-reporting.adoc[]
+
+== Pilot
+plantuml::module-pilot.puml[,,format=svg]
+include::module-pilot.adoc[]
 
 == Workorders
 plantuml::module-workorders.puml[,,format=svg]
@@ -32,4 +40,8 @@ include::module-integration.adoc[]
 == Preventive
 plantuml::module-preventive.puml[,,format=svg]
 include::module-preventive.adoc[]
+
+== Metering
+plantuml::module-metering.puml[,,format=svg]
+include::module-metering.adoc[]
 

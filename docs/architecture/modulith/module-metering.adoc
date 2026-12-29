@@ -1,0 +1,15 @@
+[%autowidth.stretch, cols="h,a"]
+|===
+|Base package
+|`com.g1.cmms.metering`
+|Spring components
+|_Controllers_
+
+* `c.g.c.m.MeteringAndLifecycleController`
+
+_Services_
+
+* `c.g.c.m.TenantFeatureFlagService`
+|Bean references
+|* `c.g.c.i.OutboxService` (in Integration)
+|===

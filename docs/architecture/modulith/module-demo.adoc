@@ -1,0 +1,11 @@
+[%autowidth.stretch, cols="h,a"]
+|===
+|Base package
+|`com.g1.cmms.demo`
+|Spring components
+|_Services_
+
+* `c.g.c.d.DemoPlantSeeder`
+|Bean references
+|* `c.g.c.t.TenantJobRunner` (in Tenancy)
+|===

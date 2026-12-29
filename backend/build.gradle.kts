@@ -7,10 +7,11 @@ plugins {
     id("io.spring.dependency-management") version "1.1.7"
     id("net.ltgt.errorprone") version "5.2.0"
     id("com.diffplug.spotless") version "8.12.0"
+    id("info.solidsoft.pitest") version "1.19.0"
 }
 
 group = "com.g1.cmms"
-version = "0.2.0-SNAPSHOT"
+version = "0.7.0-SNAPSHOT"
 
 java {
     toolchain {
@@ -61,7 +62,20 @@ dependencies {
     testImplementation("org.testcontainers:testcontainers-postgresql")
     testImplementation("org.springframework.modulith:spring-modulith-starter-test")
     testImplementation("net.jqwik:jqwik:1.10.2")
+    testImplementation("com.networknt:json-schema-validator:3.0.9") {
+        exclude(group = "org.junit.jupiter")
+        exclude(group = "org.junit.platform")
+    }
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+    pitest("org.pitest:pitest-junit5-plugin:1.2.3")
+}
+
+configurations.configureEach {
+    resolutionStrategy.eachDependency {
+        if (requested.group == "org.junit.platform") {
+            useVersion("6.1.3")
+        }
+    }
 }
 
 tasks.withType<JavaCompile>().configureEach {
@@ -112,15 +126,35 @@ tasks.jacocoTestCoverageVerification {
             includes = listOf(
                 "com.g1.cmms.workorders*",
                 "com.g1.cmms.inventory*",
-                "com.g1.cmms.preventive*"
+                "com.g1.cmms.preventive*",
+                "com.g1.cmms.tenancy*",
+                "com.g1.cmms.shared*"
             )
             limit {
                 counter = "LINE"
                 value = "COVEREDRATIO"
-                minimum = "0.80".toBigDecimal()
+                minimum = "0.85".toBigDecimal()
             }
         }
     }
+}
+
+pitest {
+    pitestVersion = "1.31.1"
+    targetClasses = setOf(
+        "com.g1.cmms.workorders.WorkOrderStateMachine",
+        "com.g1.cmms.inventory.StockBalance",
+        "com.g1.cmms.preventive.RruleScheduler"
+    )
+    targetTests = setOf(
+        "com.g1.cmms.workorders.WorkOrderStateMachineTest",
+        "com.g1.cmms.inventory.StockBalanceUnitTest",
+        "com.g1.cmms.preventive.RruleSchedulerTest"
+    )
+    threads = 4
+    outputFormats = setOf("HTML", "XML")
+    timestampedReports = false
+    mutationThreshold = 85
 }
 
 tasks.named("check") {

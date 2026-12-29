@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import java.util.regex.Pattern;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -36,6 +37,8 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/v1")
 public class PilotOperationsController {
 
+    private static final Pattern LINE_BREAK = Pattern.compile("\\R");
+
     private final JdbcClient jdbc;
     private final AssetFacade assetFacade;
 
@@ -57,7 +60,7 @@ public class PilotOperationsController {
         UUID tenantId = TenantContext.currentTenantId();
         List<RowError> errors = new ArrayList<>();
         int imported = 0;
-        String[] lines = csvContent.split("\\R");
+        String[] lines = LINE_BREAK.split(csvContent, -1);
         for (int idx = 1; idx < lines.length; idx++) {
             String line = lines[idx].trim();
             if (line.isEmpty()) {
@@ -111,7 +114,7 @@ public class PilotOperationsController {
         UUID tenantId = TenantContext.currentTenantId();
         List<RowError> errors = new ArrayList<>();
         int imported = 0;
-        String[] lines = csvContent.split("\\R");
+        String[] lines = LINE_BREAK.split(csvContent, -1);
         for (int idx = 1; idx < lines.length; idx++) {
             String line = lines[idx].trim();
             if (line.isEmpty()) {

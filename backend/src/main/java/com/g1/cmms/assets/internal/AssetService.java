@@ -7,6 +7,7 @@ import com.g1.cmms.assets.MeterDto;
 import com.g1.cmms.assets.MeterReadingRecordedEvent;
 import com.g1.cmms.shared.CursorPage;
 import com.g1.cmms.shared.DomainException;
+import java.nio.charset.StandardCharsets;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
@@ -15,6 +16,7 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -58,7 +60,7 @@ public class AssetService implements AssetFacade {
     @Transactional
     public AssetDto createAsset(UUID tenantId, CreateAssetCommand cmd) {
         String criticality = cmd.criticality() != null && !cmd.criticality().isBlank()
-                ? cmd.criticality().toUpperCase()
+                ? cmd.criticality().toUpperCase(Locale.ROOT)
                 : "B";
         if (!List.of("A", "B", "C").contains(criticality)) {
             throw new DomainException.BadRequestException("Criticality must be A, B, or C");
@@ -99,7 +101,7 @@ public class AssetService implements AssetFacade {
         UUID afterId = null;
         if (cursor != null && !cursor.isBlank()) {
             try {
-                afterId = UUID.fromString(new String(Base64.getUrlDecoder().decode(cursor)));
+                afterId = UUID.fromString(new String(Base64.getUrlDecoder().decode(cursor), StandardCharsets.UTF_8));
             } catch (IllegalArgumentException ex) {
                 throw new DomainException.BadRequestException("Invalid cursor");
             }
@@ -139,7 +141,7 @@ public class AssetService implements AssetFacade {
             rows = rows.subList(0, safeLimit);
             nextCursor = Base64.getUrlEncoder()
                     .withoutPadding()
-                    .encodeToString(rows.getLast().id().toString().getBytes());
+                    .encodeToString(rows.getLast().id().toString().getBytes(StandardCharsets.UTF_8));
         }
         return new CursorPage<>(rows, nextCursor, safeLimit);
     }
@@ -181,7 +183,8 @@ public class AssetService implements AssetFacade {
 
         String newName = cmd.name() != null ? cmd.name().trim() : current.name();
         String newSerial = cmd.serial() != null ? cmd.serial() : current.serial();
-        String newCriticality = cmd.criticality() != null ? cmd.criticality().toUpperCase() : current.criticality();
+        String newCriticality =
+                cmd.criticality() != null ? cmd.criticality().toUpperCase(Locale.ROOT) : current.criticality();
         if (!List.of("A", "B", "C").contains(newCriticality)) {
             throw new DomainException.BadRequestException("Criticality must be A, B, or C");
         }

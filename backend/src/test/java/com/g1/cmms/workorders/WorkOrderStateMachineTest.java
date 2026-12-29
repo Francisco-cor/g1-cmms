@@ -44,6 +44,9 @@ class WorkOrderStateMachineTest {
         assertThatCode(() -> WorkOrderStateMachine.validateTransition(
                         WorkOrderStatus.IN_PROGRESS, WorkOrderStatus.ON_HOLD, HoldReason.ACCESS))
                 .doesNotThrowAnyException();
+        assertThat(WorkOrderStateMachine.allowedTargets(WorkOrderStatus.REQUESTED))
+                .containsExactlyInAnyOrder(WorkOrderStatus.APPROVED, WorkOrderStatus.CANCELLED);
+        assertThat(WorkOrderStateMachine.allowedTargets(WorkOrderStatus.CLOSED)).isEmpty();
     }
 
     @Property(tries = 500)

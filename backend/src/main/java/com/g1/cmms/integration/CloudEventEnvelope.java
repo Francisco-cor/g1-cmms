@@ -16,13 +16,13 @@ public record CloudEventEnvelope(
         Map<String, Object> data) {
 
     public static CloudEventEnvelope of(
-            UUID eventId, UUID tenantId, String type, String schemaVersion, Instant time, Map<String, Object> data) {
+            UUID eventId, UUID tenantid, String type, String schemaVersion, Instant time, Map<String, Object> data) {
         return new CloudEventEnvelope(
                 "1.0",
                 eventId.toString(),
                 "/g1-cmms",
                 type,
-                tenantId.toString(),
+                tenantid.toString(),
                 "https://g1-cmms.dev/schemas/" + type + "/v" + schemaVersion + ".json",
                 time,
                 data);

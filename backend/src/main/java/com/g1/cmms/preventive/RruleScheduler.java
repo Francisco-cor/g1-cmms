@@ -6,9 +6,13 @@ import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import java.util.regex.Pattern;
 
 /** Lightweight RFC 5545 RRULE subset parser supporting FREQ=DAILY|WEEKLY|MONTHLY and INTERVAL=n. */
 public final class RruleScheduler {
+
+    private static final Pattern SEMICOLON = Pattern.compile(";");
 
     private RruleScheduler() {}
 
@@ -48,7 +52,7 @@ public final class RruleScheduler {
         }
         String freq = null;
         int interval = 1;
-        for (String part : rrule.toUpperCase().split(";")) {
+        for (String part : SEMICOLON.split(rrule.toUpperCase(Locale.ROOT), -1)) {
             String[] kv = part.trim().split("=", 2);
             if (kv.length != 2) {
                 continue;

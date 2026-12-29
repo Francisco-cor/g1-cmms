@@ -24,14 +24,31 @@ class RruleSchedulerTest {
 
         Instant monthlyNext = RruleScheduler.nextAfter(anchor, "FREQ=MONTHLY;INTERVAL=1");
         assertThat(monthlyNext).isEqualTo(Instant.parse("2026-02-01T00:00:00Z"));
+
+        Instant dailyNext = RruleScheduler.nextAfter(anchor, "FREQ=DAILY;INTERVAL=3");
+        assertThat(dailyNext).isEqualTo(Instant.parse("2026-01-04T00:00:00Z"));
+
+        // Anchor before 'from' skips earlier dates cleanly
+        List<PmPreviewItem> filtered = RruleScheduler.preview(
+                anchor,
+                "FREQ=DAILY;INTERVAL=1",
+                Instant.parse("2026-01-03T00:00:00Z"),
+                Instant.parse("2026-01-05T00:00:00Z"));
+        assertThat(filtered)
+                .extracting(PmPreviewItem::dueKey)
+                .containsExactly("2026-01-03", "2026-01-04", "2026-01-05");
     }
 
     @Test
     void rejectsInvalidRrule() {
         Instant anchor = Instant.parse("2026-01-01T00:00:00Z");
+        assertThatThrownBy(() -> RruleScheduler.nextAfter(anchor, ""))
+                .isInstanceOf(DomainException.BadRequestException.class);
         assertThatThrownBy(() -> RruleScheduler.nextAfter(anchor, "FREQ=YEARLY"))
                 .isInstanceOf(DomainException.BadRequestException.class);
         assertThatThrownBy(() -> RruleScheduler.nextAfter(anchor, "FREQ=DAILY;INTERVAL=0"))
+                .isInstanceOf(DomainException.BadRequestException.class);
+        assertThatThrownBy(() -> RruleScheduler.nextAfter(anchor, "FREQ=DAILY;INTERVAL=abc"))
                 .isInstanceOf(DomainException.BadRequestException.class);
     }
 }

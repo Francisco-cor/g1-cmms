@@ -23,6 +23,7 @@ import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -89,7 +90,7 @@ public class WorkOrderService implements WorkOrderFacade {
         UUID id = UUID.randomUUID();
         String number = counterService.nextWorkOrderNumber(tenantId);
         String priority = cmd.priority() != null && !cmd.priority().isBlank()
-                ? cmd.priority().toUpperCase()
+                ? cmd.priority().toUpperCase(Locale.ROOT)
                 : "MEDIUM";
         Instant now = Instant.now();
 
@@ -362,7 +363,7 @@ public class WorkOrderService implements WorkOrderFacade {
 
     @Transactional
     public TaxonomyItemDto createTaxonomyItem(UUID tenantId, String category, String code, String name) {
-        String cat = category.toUpperCase();
+        String cat = category.toUpperCase(Locale.ROOT);
         if (!List.of("MODE", "CAUSE", "MECHANISM", "REMEDY").contains(cat)) {
             throw new DomainException.BadRequestException("Category must be MODE, CAUSE, MECHANISM, or REMEDY");
         }
@@ -375,13 +376,13 @@ public class WorkOrderService implements WorkOrderFacade {
                     .param("id", id)
                     .param("tenantId", tenantId)
                     .param("category", cat)
-                    .param("code", code.trim().toUpperCase())
+                    .param("code", code.trim().toUpperCase(Locale.ROOT))
                     .param("name", name.trim())
                     .update();
         } catch (DataIntegrityViolationException ex) {
             throw new DomainException.ConflictException("Taxonomy code already exists: " + code);
         }
-        return new TaxonomyItemDto(id, tenantId, cat, code.trim().toUpperCase(), name.trim());
+        return new TaxonomyItemDto(id, tenantId, cat, code.trim().toUpperCase(Locale.ROOT), name.trim());
     }
 
     @Transactional(readOnly = true)
@@ -394,7 +395,7 @@ public class WorkOrderService implements WorkOrderFacade {
                             ORDER BY code
                             """)
                     .param("tenantId", tenantId)
-                    .param("cat", category.toUpperCase())
+                    .param("cat", category.toUpperCase(Locale.ROOT))
                     .query(this::mapTaxonomy)
                     .list();
         }

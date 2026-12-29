@@ -15,6 +15,7 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -62,6 +63,7 @@ public class AssetController {
             double value, @Nullable Instant readAt) {}
 
     @GetMapping("/assets")
+    @PreAuthorize("hasAnyRole('ADMIN','PLANNER','TECHNICIAN','REQUESTER','VIEWER')")
     public CursorPage<AssetDto> listAssets(
             @RequestParam(required = false) @Nullable String status,
             @RequestParam(required = false) @Nullable String criticality,
@@ -71,6 +73,7 @@ public class AssetController {
     }
 
     @PostMapping("/assets")
+    @PreAuthorize("hasAnyRole('ADMIN','PLANNER')")
     public ResponseEntity<AssetDto> createAsset(@Valid @RequestBody CreateAssetRequest req) {
         AssetDto created = assetService.createAsset(
                 TenantContext.currentTenantId(),
@@ -89,6 +92,7 @@ public class AssetController {
     }
 
     @GetMapping("/assets/{id}")
+    @PreAuthorize("hasAnyRole('ADMIN','PLANNER','TECHNICIAN','REQUESTER','VIEWER')")
     public ResponseEntity<AssetDto> getAsset(@PathVariable UUID id) {
         AssetDto asset = assetService
                 .findById(TenantContext.currentTenantId(), id)
@@ -97,6 +101,7 @@ public class AssetController {
     }
 
     @PatchMapping("/assets/{id}")
+    @PreAuthorize("hasAnyRole('ADMIN','PLANNER')")
     public ResponseEntity<AssetDto> patchAsset(
             @PathVariable UUID id,
             @RequestHeader(value = HttpHeaders.IF_MATCH, required = false) @Nullable String ifMatch,
@@ -112,12 +117,14 @@ public class AssetController {
     }
 
     @GetMapping("/assets/{id}/tree")
+    @PreAuthorize("hasAnyRole('ADMIN','PLANNER','TECHNICIAN','REQUESTER','VIEWER')")
     public AssetTreeNode getTree(@PathVariable UUID id) {
         return assetService.getAssetTree(TenantContext.currentTenantId(), id);
     }
 
     @PostMapping("/meters")
     @ResponseStatus(HttpStatus.CREATED)
+    @PreAuthorize("hasAnyRole('ADMIN','PLANNER')")
     public MeterDto createMeter(@Valid @RequestBody CreateMeterRequest req) {
         return assetService.createMeter(
                 TenantContext.currentTenantId(),
@@ -126,6 +133,7 @@ public class AssetController {
 
     @PostMapping("/meters/{id}/readings")
     @ResponseStatus(HttpStatus.CREATED)
+    @PreAuthorize("hasAnyRole('ADMIN','PLANNER','TECHNICIAN')")
     public MeterDto recordReading(@PathVariable UUID id, @Valid @RequestBody RecordReadingRequest req) {
         return assetService.recordReading(TenantContext.currentTenantId(), id, req.value(), req.readAt());
     }

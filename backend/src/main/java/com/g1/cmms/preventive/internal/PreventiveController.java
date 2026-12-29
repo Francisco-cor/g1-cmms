@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -45,12 +46,14 @@ public class PreventiveController {
             @Nullable Instant nextDueAt) {}
 
     @GetMapping
+    @PreAuthorize("hasAnyRole('ADMIN','PLANNER','TECHNICIAN','VIEWER')")
     public List<PmPlanDto> list() {
         return preventiveService.listPlans(TenantContext.currentTenantId());
     }
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
+    @PreAuthorize("hasAnyRole('ADMIN','PLANNER')")
     public PmPlanDto create(@Valid @RequestBody CreatePmPlanRequest req) {
         return preventiveService.createPlan(
                 TenantContext.currentTenantId(),
@@ -67,11 +70,13 @@ public class PreventiveController {
     }
 
     @GetMapping("/{id}/preview")
+    @PreAuthorize("hasAnyRole('ADMIN','PLANNER','TECHNICIAN','VIEWER')")
     public List<PmPreviewItem> preview(@PathVariable UUID id, @RequestParam Instant from, @RequestParam Instant to) {
         return preventiveService.previewPlan(TenantContext.currentTenantId(), id, from, to);
     }
 
     @PostMapping("/generate")
+    @PreAuthorize("hasAnyRole('ADMIN','PLANNER')")
     public List<WorkOrderDto> generateNow() {
         return preventiveService.generateDueCalendarWorkOrders(TenantContext.currentTenantId(), Instant.now());
     }

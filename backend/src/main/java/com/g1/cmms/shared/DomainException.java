@@ -51,4 +51,10 @@ public abstract class DomainException extends RuntimeException {
             super(HttpStatus.BAD_REQUEST, "Bad Request", "bad-request", message);
         }
     }
+
+    public static final class ForbiddenException extends DomainException {
+        public ForbiddenException(String message) {
+            super(HttpStatus.FORBIDDEN, "Forbidden", "forbidden", message);
+        }
+    }
 }

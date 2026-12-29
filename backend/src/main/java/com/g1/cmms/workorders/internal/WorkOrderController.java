@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -70,6 +71,7 @@ public class WorkOrderController {
             @NotBlank String name) {}
 
     @GetMapping("/work-orders")
+    @PreAuthorize("hasAnyRole('ADMIN','PLANNER','TECHNICIAN','REQUESTER','VIEWER')")
     public List<WorkOrderDto> list(
             @RequestParam(required = false) @Nullable WorkOrderStatus status,
             @RequestParam(required = false) @Nullable UUID assetId) {
@@ -77,6 +79,7 @@ public class WorkOrderController {
     }
 
     @GetMapping("/work-orders/{id}")
+    @PreAuthorize("hasAnyRole('ADMIN','PLANNER','TECHNICIAN','REQUESTER','VIEWER')")
     public WorkOrderDto get(@PathVariable UUID id) {
         return workOrderService
                 .findById(TenantContext.currentTenantId(), id)
@@ -85,6 +88,7 @@ public class WorkOrderController {
 
     @PostMapping("/work-orders")
     @ResponseStatus(HttpStatus.CREATED)
+    @PreAuthorize("hasAnyRole('ADMIN','PLANNER','REQUESTER')")
     public WorkOrderDto create(@Valid @RequestBody CreateWorkOrderRequest req) {
         WorkOrderType type = req.type() != null ? req.type() : WorkOrderType.CORRECTIVE;
         return workOrderService.createWorkOrder(
@@ -102,6 +106,7 @@ public class WorkOrderController {
     }
 
     @PostMapping("/work-orders/{id}/transitions")
+    @PreAuthorize("hasAnyRole('ADMIN','PLANNER','TECHNICIAN')")
     public WorkOrderDto transition(@PathVariable UUID id, @Valid @RequestBody TransitionRequest req) {
         return workOrderService.transition(
                 TenantContext.currentTenantId(),
@@ -120,11 +125,13 @@ public class WorkOrderController {
     }
 
     @GetMapping("/work-orders/{id}/events")
+    @PreAuthorize("hasAnyRole('ADMIN','PLANNER','TECHNICIAN','REQUESTER','VIEWER')")
     public List<WorkOrderEventDto> events(@PathVariable UUID id) {
         return workOrderService.listEvents(TenantContext.currentTenantId(), id);
     }
 
     @PostMapping("/work-orders/{id}/parts")
+    @PreAuthorize("hasAnyRole('ADMIN','PLANNER','TECHNICIAN')")
     public StockLevelDto applyPart(@PathVariable UUID id, @Valid @RequestBody WorkOrderPartRequest req) {
         return workOrderService.applyPart(
                 TenantContext.currentTenantId(),
@@ -137,6 +144,7 @@ public class WorkOrderController {
     }
 
     @GetMapping("/failure-taxonomy")
+    @PreAuthorize("hasAnyRole('ADMIN','PLANNER','TECHNICIAN','REQUESTER','VIEWER')")
     public List<WorkOrderService.TaxonomyItemDto> listTaxonomy(
             @RequestParam(required = false) @Nullable String category) {
         return workOrderService.listTaxonomy(TenantContext.currentTenantId(), category);
@@ -144,6 +152,7 @@ public class WorkOrderController {
 
     @PostMapping("/failure-taxonomy")
     @ResponseStatus(HttpStatus.CREATED)
+    @PreAuthorize("hasAnyRole('ADMIN','PLANNER')")
     public WorkOrderService.TaxonomyItemDto createTaxonomy(@Valid @RequestBody CreateTaxonomyRequest req) {
         return workOrderService.createTaxonomyItem(
                 TenantContext.currentTenantId(), req.category(), req.code(), req.name());

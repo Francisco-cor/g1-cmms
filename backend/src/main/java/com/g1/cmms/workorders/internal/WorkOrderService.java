@@ -5,7 +5,10 @@ import com.g1.cmms.inventory.InventoryFacade;
 import com.g1.cmms.inventory.PartAction;
 import com.g1.cmms.inventory.StockLevelDto;
 import com.g1.cmms.shared.DomainException;
+import com.g1.cmms.tenancy.AuditService;
 import com.g1.cmms.tenancy.CounterService;
+import com.g1.cmms.tenancy.Role;
+import com.g1.cmms.tenancy.TenantContext;
 import com.g1.cmms.workorders.HoldReason;
 import com.g1.cmms.workorders.WorkOrderCompletedEvent;
 import com.g1.cmms.workorders.WorkOrderCreatedEvent;
@@ -20,6 +23,7 @@ import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
@@ -36,6 +40,7 @@ public class WorkOrderService implements WorkOrderFacade {
     private final AssetFacade assetFacade;
     private final InventoryFacade inventoryFacade;
     private final CounterService counterService;
+    private final AuditService auditService;
     private final ApplicationEventPublisher events;
 
     public WorkOrderService(
@@ -43,11 +48,13 @@ public class WorkOrderService implements WorkOrderFacade {
             AssetFacade assetFacade,
             InventoryFacade inventoryFacade,
             CounterService counterService,
+            AuditService auditService,
             ApplicationEventPublisher events) {
         this.jdbc = jdbc;
         this.assetFacade = assetFacade;
         this.inventoryFacade = inventoryFacade;
         this.counterService = counterService;
+        this.auditService = auditService;
         this.events = events;
     }
 
@@ -160,6 +167,10 @@ public class WorkOrderService implements WorkOrderFacade {
                 FROM work_orders
                 WHERE tenant_id = :tenantId
                 """);
+        boolean requesterOnly = TenantContext.currentRole() == Role.REQUESTER;
+        if (requesterOnly) {
+            sql.append(" AND requested_by = :requestedBy");
+        }
         if (status != null) {
             sql.append(" AND status = :status");
         }
@@ -169,6 +180,9 @@ public class WorkOrderService implements WorkOrderFacade {
         sql.append(" ORDER BY created_at DESC LIMIT 200");
 
         JdbcClient.StatementSpec spec = jdbc.sql(sql.toString()).param("tenantId", tenantId);
+        if (requesterOnly) {
+            spec = spec.param("requestedBy", TenantContext.currentActor());
+        }
         if (status != null) {
             spec = spec.param("status", status.name());
         }
@@ -180,7 +194,7 @@ public class WorkOrderService implements WorkOrderFacade {
 
     @Transactional(readOnly = true)
     public Optional<WorkOrderDto> findById(UUID tenantId, UUID id) {
-        return jdbc.sql("""
+        Optional<WorkOrderDto> wo = jdbc.sql("""
                         SELECT id, tenant_id, number, asset_id, type, title, description, priority, status, hold_reason,
                                requested_by, assigned_to, due_at, started_at, completed_at, closed_at,
                                failure_mode_id, cause_id, mechanism_id, remedy_id, downtime_min, created_at, version
@@ -191,12 +205,28 @@ public class WorkOrderService implements WorkOrderFacade {
                 .param("id", id)
                 .query(this::mapWorkOrder)
                 .optional();
+        if (wo.isPresent()
+                && TenantContext.currentRole() == Role.REQUESTER
+                && !TenantContext.currentActor().equals(wo.get().requestedBy())) {
+            return Optional.empty();
+        }
+        return wo;
     }
 
     @Transactional
     public WorkOrderDto transition(UUID tenantId, UUID id, TransitionCommand cmd, String actor) {
         WorkOrderDto current = findById(tenantId, id)
                 .orElseThrow(() -> new DomainException.NotFoundException("Work order not found: " + id));
+
+        if (TenantContext.currentRole() == Role.TECHNICIAN) {
+            if (!actor.equals(current.assignedTo())) {
+                throw new DomainException.ForbiddenException(
+                        "Technicians may only transition work orders assigned to them");
+            }
+            if (cmd.to() == WorkOrderStatus.APPROVED || cmd.to() == WorkOrderStatus.CLOSED) {
+                throw new DomainException.ForbiddenException("Technicians cannot approve or close work orders");
+            }
+        }
 
         WorkOrderStateMachine.validateTransition(current.status(), cmd.to(), cmd.holdReason());
 
@@ -265,6 +295,13 @@ public class WorkOrderService implements WorkOrderFacade {
         }
 
         appendEvent(tenantId, id, current.status(), cmd.to(), actor, now, cmd.note());
+        auditService.record(
+                tenantId,
+                actor,
+                "TRANSITION",
+                "work_order",
+                id.toString(),
+                Map.of("from", current.status().name(), "to", cmd.to().name()));
 
         WorkOrderDto next = findById(tenantId, id).orElseThrow();
         if (cmd.to() == WorkOrderStatus.COMPLETED) {
@@ -286,6 +323,9 @@ public class WorkOrderService implements WorkOrderFacade {
             UUID tenantId, UUID workOrderId, UUID partId, UUID locationId, int qty, PartAction action, String actor) {
         WorkOrderDto wo = findById(tenantId, workOrderId)
                 .orElseThrow(() -> new DomainException.NotFoundException("Work order not found: " + workOrderId));
+        if (TenantContext.currentRole() == Role.TECHNICIAN && !actor.equals(wo.assignedTo())) {
+            throw new DomainException.ForbiddenException("Technicians may only manage parts on assigned work orders");
+        }
         if (wo.status() == WorkOrderStatus.CLOSED || wo.status() == WorkOrderStatus.CANCELLED) {
             throw new DomainException.ConflictException("Cannot modify parts on " + wo.status() + " work order");
         }

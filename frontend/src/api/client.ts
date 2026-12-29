@@ -21,11 +21,20 @@ export class ApiError extends Error {
   }
 }
 
+function readCsrfToken(): string | undefined {
+  if (typeof document === 'undefined') return undefined;
+  const match = document.cookie.match(/(?:^|;\s*)XSRF-TOKEN=([^;]+)/);
+  return match ? decodeURIComponent(match[1]) : undefined;
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const method = (init?.method ?? 'GET').toUpperCase();
+  const csrfToken = method !== 'GET' && method !== 'HEAD' ? readCsrfToken() : undefined;
   const res = await fetch(`/api/v1${path}`, {
     credentials: 'include',
     headers: {
       'Content-Type': 'application/json',
+      ...(csrfToken ? { 'X-XSRF-TOKEN': csrfToken } : {}),
       ...(init?.headers ?? {}),
     },
     ...init,

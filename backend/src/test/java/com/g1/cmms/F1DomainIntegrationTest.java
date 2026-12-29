@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.g1.cmms.assets.AssetDto;
 import com.g1.cmms.assets.MeterDto;
+import com.g1.cmms.assets.internal.AssetService;
 import com.g1.cmms.inventory.PartAction;
 import com.g1.cmms.inventory.PartDto;
 import com.g1.cmms.inventory.StockLevelDto;
@@ -19,6 +20,7 @@ import com.g1.cmms.preventive.TriggerType;
 import com.g1.cmms.preventive.internal.PreventiveService;
 import com.g1.cmms.reporting.KpiReportDto;
 import com.g1.cmms.reporting.internal.ReportingService;
+import com.g1.cmms.tenancy.Role;
 import com.g1.cmms.tenancy.TenantContext;
 import com.g1.cmms.workorders.WorkOrderDto;
 import com.g1.cmms.workorders.WorkOrderStateMachine;
@@ -29,6 +31,7 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -36,7 +39,6 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 import tools.jackson.databind.ObjectMapper;
 
@@ -51,7 +53,7 @@ class F1DomainIntegrationTest extends PostgresTestBase {
     ObjectMapper objectMapper;
 
     @Autowired
-    JdbcClient jdbc;
+    AssetService assetService;
 
     @Autowired
     PreventiveService preventiveService;
@@ -67,17 +69,21 @@ class F1DomainIntegrationTest extends PostgresTestBase {
 
     @BeforeEach
     void resetData() {
-        jdbc.sql("""
-                TRUNCATE TABLE pm_occurrences, pm_plans, stock_movements, stock_levels,
-                               stock_locations, parts, work_order_tasks, work_order_events,
-                               work_orders, meter_readings, meters, assets, asset_models,
-                               sites, failure_taxonomy, counters RESTART IDENTITY CASCADE
-                """).update();
+        truncateDomainTablesAndSeedTenants();
+        TenantContext.set(TENANT_A, "admin-a", Role.ADMIN);
+    }
+
+    @AfterEach
+    void clearContext() {
+        TenantContext.clear();
     }
 
     @Test
     void assetHierarchyCursorPaginationAndEtagConflict412() throws Exception {
+        var admin = TestAuth.as(TENANT_A, "admin-a", Role.ADMIN);
+
         String rootJson = mvc.perform(post("/api/v1/assets")
+                        .with(admin)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"code":"LINE-1","name":"Injection Line 1","criticality":"A"}
@@ -90,6 +96,7 @@ class F1DomainIntegrationTest extends PostgresTestBase {
         AssetDto root = objectMapper.readValue(rootJson, AssetDto.class);
 
         String childJson = mvc.perform(post("/api/v1/assets")
+                        .with(admin)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"parentId":"%s","code":"INJ-101","name":"Press 101","criticality":"A"}
@@ -100,13 +107,13 @@ class F1DomainIntegrationTest extends PostgresTestBase {
                 .getContentAsString();
         AssetDto child = objectMapper.readValue(childJson, AssetDto.class);
 
-        mvc.perform(get("/api/v1/assets/{id}/tree", root.id()))
+        mvc.perform(get("/api/v1/assets/{id}/tree", root.id()).with(admin))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.asset.code").value("LINE-1"))
                 .andExpect(jsonPath("$.children[0].asset.code").value("INJ-101"));
 
-        // Valid If-Match updates and increments ETag to "1"
         mvc.perform(patch("/api/v1/assets/{id}", child.id())
+                        .with(admin)
                         .header(HttpHeaders.IF_MATCH, "\"0\"")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
@@ -116,8 +123,8 @@ class F1DomainIntegrationTest extends PostgresTestBase {
                 .andExpect(header().string(HttpHeaders.ETAG, "\"1\""))
                 .andExpect(jsonPath("$.name").value("Press 101 Upgraded"));
 
-        // Stale ETag must return 412 Precondition Failed with RFC 9457 Problem Details
         mvc.perform(patch("/api/v1/assets/{id}", child.id())
+                        .with(admin)
                         .header(HttpHeaders.IF_MATCH, "\"0\"")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
@@ -127,8 +134,7 @@ class F1DomainIntegrationTest extends PostgresTestBase {
                 .andExpect(jsonPath("$.title").value("Precondition Failed"))
                 .andExpect(jsonPath("$.status").value(412));
 
-        // Cursor pagination with limit=1
-        String page1 = mvc.perform(get("/api/v1/assets?limit=1"))
+        String page1 = mvc.perform(get("/api/v1/assets?limit=1").with(admin))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items.length()").value(1))
                 .andExpect(jsonPath("$.nextCursor").isNotEmpty())
@@ -137,15 +143,16 @@ class F1DomainIntegrationTest extends PostgresTestBase {
                 .getContentAsString();
         String cursor = objectMapper.readTree(page1).get("nextCursor").asString();
 
-        mvc.perform(get("/api/v1/assets?limit=1&cursor=" + cursor))
+        mvc.perform(get("/api/v1/assets?limit=1&cursor=" + cursor).with(admin))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items.length()").value(1));
     }
 
     @Test
     void workOrderLifecycleInvalidTransitionsReturn409ProblemDetailsAndKpisWork() throws Exception {
-        UUID tenantId = TenantContext.DEFAULT_TENANT_ID;
+        var admin = TestAuth.as(TENANT_A, "admin-a", Role.ADMIN);
         String assetRes = mvc.perform(post("/api/v1/assets")
+                        .with(admin)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"code":"PUMP-01","name":"Hydraulic Pump","criticality":"A"}
@@ -156,10 +163,12 @@ class F1DomainIntegrationTest extends PostgresTestBase {
                 .getContentAsString();
         UUID assetId = objectMapper.readValue(assetRes, AssetDto.class).id();
 
+        TenantContext.set(TENANT_A, "admin-a", Role.ADMIN);
         WorkOrderService.TaxonomyItemDto mode =
-                workOrderService.createTaxonomyItem(tenantId, "MODE", "FM-LEAK", "Hydraulic Leak");
+                workOrderService.createTaxonomyItem(TENANT_A, "MODE", "FM-LEAK", "Hydraulic Leak");
 
         String woRes = mvc.perform(post("/api/v1/work-orders")
+                        .with(admin)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"assetId":"%s","type":"CORRECTIVE","title":"Main seal leak","priority":"HIGH"}
@@ -172,10 +181,10 @@ class F1DomainIntegrationTest extends PostgresTestBase {
                 .getContentAsString();
         UUID woId = objectMapper.readValue(woRes, WorkOrderDto.class).id();
 
-        // Reject all disallowed transitions from REQUESTED with 409 RFC 9457 Problem Details
         for (WorkOrderStatus target : WorkOrderStatus.values()) {
             if (!WorkOrderStateMachine.isAllowed(WorkOrderStatus.REQUESTED, target)) {
                 mvc.perform(post("/api/v1/work-orders/{id}/transitions", woId)
+                                .with(admin)
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content("""
                                         {"to":"%s"}
@@ -186,8 +195,6 @@ class F1DomainIntegrationTest extends PostgresTestBase {
             }
         }
 
-        // Full valid lifecycle: REQUESTED -> APPROVED -> SCHEDULED -> IN_PROGRESS -> ON_HOLD(PARTS) -> IN_PROGRESS ->
-        // COMPLETED -> CLOSED
         transitionHttp(woId, """
                 {"to":"APPROVED","note":"Approved by planner"}""");
         transitionHttp(woId, """
@@ -203,14 +210,13 @@ class F1DomainIntegrationTest extends PostgresTestBase {
         transitionHttp(woId, """
                 {"to":"CLOSED","note":"Verified by QA"}""");
 
-        // Verify append-only event log has 8 events (creation + 7 transitions)
-        mvc.perform(get("/api/v1/work-orders/{id}/events", woId))
+        mvc.perform(get("/api/v1/work-orders/{id}/events", woId).with(admin))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(8));
 
-        // Verify KPIs
+        TenantContext.set(TENANT_A, "admin-a", Role.ADMIN);
         KpiReportDto kpis = reportingService.computeKpis(
-                tenantId, Instant.now().minus(1, ChronoUnit.DAYS), Instant.now().plus(1, ChronoUnit.DAYS));
+                TENANT_A, Instant.now().minus(1, ChronoUnit.DAYS), Instant.now().plus(1, ChronoUnit.DAYS));
         assertThat(kpis.mttrMinutes()).isEqualTo(45.0);
         assertThat(kpis.failuresByMode()).hasSize(1);
         assertThat(kpis.failuresByMode().getFirst().code()).isEqualTo("FM-LEAK");
@@ -218,8 +224,9 @@ class F1DomainIntegrationTest extends PostgresTestBase {
 
     @Test
     void preventiveGenerationIsIdempotentForCalendarAndMeterPlans() throws Exception {
-        UUID tenantId = TenantContext.DEFAULT_TENANT_ID;
+        var admin = TestAuth.as(TENANT_A, "admin-a", Role.ADMIN);
         String assetRes = mvc.perform(post("/api/v1/assets")
+                        .with(admin)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"code":"COMP-01","name":"Air Compressor","criticality":"B"}
@@ -230,9 +237,10 @@ class F1DomainIntegrationTest extends PostgresTestBase {
                 .getContentAsString();
         UUID assetId = objectMapper.readValue(assetRes, AssetDto.class).id();
 
+        TenantContext.set(TENANT_A, "admin-a", Role.ADMIN);
         Instant now = Instant.parse("2026-06-10T00:00:00Z");
         PmPlanDto calPlan = preventiveService.createPlan(
-                tenantId,
+                TENANT_A,
                 new PreventiveService.CreatePmPlanCommand(
                         assetId,
                         "Monthly filter inspection",
@@ -244,21 +252,19 @@ class F1DomainIntegrationTest extends PostgresTestBase {
                         List.of("Inspect intake filter", "Drain condensate"),
                         Instant.parse("2026-06-15T00:00:00Z")));
 
-        // Preview returns upcoming dates
-        mvc.perform(get(
-                        "/api/v1/pm-plans/{id}/preview?from=2026-06-01T00:00:00Z&to=2026-09-01T00:00:00Z",
-                        calPlan.id()))
+        mvc.perform(get("/api/v1/pm-plans/{id}/preview?from=2026-06-01T00:00:00Z&to=2026-09-01T00:00:00Z", calPlan.id())
+                        .with(admin))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(3));
 
-        // Run generation twice at same timestamp -> second run produces 0 duplicates
-        List<WorkOrderDto> first = preventiveService.generateDueCalendarWorkOrders(tenantId, now);
-        List<WorkOrderDto> second = preventiveService.generateDueCalendarWorkOrders(tenantId, now);
+        TenantContext.set(TENANT_A, "admin-a", Role.ADMIN);
+        List<WorkOrderDto> first = preventiveService.generateDueCalendarWorkOrders(TENANT_A, now);
+        List<WorkOrderDto> second = preventiveService.generateDueCalendarWorkOrders(TENANT_A, now);
         assertThat(first).hasSize(1);
         assertThat(second).isEmpty();
 
-        // Meter-triggered PM plan
         String meterRes = mvc.perform(post("/api/v1/meters")
+                        .with(admin)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"assetId":"%s","name":"Runtime Hours","unit":"h"}
@@ -269,8 +275,9 @@ class F1DomainIntegrationTest extends PostgresTestBase {
                 .getContentAsString();
         UUID meterId = objectMapper.readValue(meterRes, MeterDto.class).id();
 
+        TenantContext.set(TENANT_A, "admin-a", Role.ADMIN);
         preventiveService.createPlan(
-                tenantId,
+                TENANT_A,
                 new PreventiveService.CreatePmPlanCommand(
                         assetId,
                         "500h Oil Change",
@@ -282,60 +289,59 @@ class F1DomainIntegrationTest extends PostgresTestBase {
                         List.of("Change synthetic oil"),
                         null));
 
-        // Posting 520h triggers bucket 1 once; posting 530h stays in bucket 1 -> 0 duplicates
         mvc.perform(post("/api/v1/meters/{id}/readings", meterId)
+                        .with(admin)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"value":520.0}"""))
                 .andExpect(status().isCreated());
         mvc.perform(post("/api/v1/meters/{id}/readings", meterId)
+                        .with(admin)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"value":530.0}"""))
                 .andExpect(status().isCreated());
 
-        List<WorkOrderDto> allWos = workOrderService.listWorkOrders(tenantId, null, assetId);
-        assertThat(allWos).hasSize(2); // 1 calendar + 1 meter
+        TenantContext.set(TENANT_A, "admin-a", Role.ADMIN);
+        List<WorkOrderDto> allWos = workOrderService.listWorkOrders(TENANT_A, null, assetId);
+        assertThat(allWos).hasSize(2);
     }
 
     @Test
     void inventoryLedgerReserveReleaseIssueFlow() {
-        UUID tenantId = TenantContext.DEFAULT_TENANT_ID;
-        UUID assetId = UUID.randomUUID();
-        jdbc.sql(
-                        "INSERT INTO assets (id, tenant_id, code, name, criticality, status) VALUES (:id, :t, 'M-1', 'Motor 1', 'A', 'OPERATIONAL')")
-                .param("id", assetId)
-                .param("t", tenantId)
-                .update();
+        TenantContext.set(TENANT_A, "admin-a", Role.ADMIN);
+        AssetDto asset = assetService.createAsset(
+                TENANT_A, new AssetService.CreateAssetCommand(null, null, null, "M-1", "Motor 1", null, "A", null));
         WorkOrderDto wo = workOrderService.createWorkOrder(
-                tenantId,
+                TENANT_A,
                 new WorkOrderService.CreateWorkOrderCommand(
-                        assetId, WorkOrderType.CORRECTIVE, "Replace bearing", null, "HIGH", null, null, null),
+                        asset.id(), WorkOrderType.CORRECTIVE, "Replace bearing", null, "HIGH", null, null, null),
                 "planner-1");
 
-        PartDto part = inventoryService.createPart(tenantId, "BRG-6205", "Deep Groove Bearing 6205", "EA", 2);
-        InventoryService.StockLocationDto loc = inventoryService.createLocation(tenantId, "Main Crib");
-        inventoryService.receiveStock(tenantId, part.id(), loc.id(), 5, "clerk-1");
+        PartDto part = inventoryService.createPart(TENANT_A, "BRG-6205", "Deep Groove Bearing 6205", "EA", 2);
+        InventoryService.StockLocationDto loc = inventoryService.createLocation(TENANT_A, "Main Crib");
+        inventoryService.receiveStock(TENANT_A, part.id(), loc.id(), 5, "clerk-1");
 
         StockLevelDto afterReserve =
-                workOrderService.applyPart(tenantId, wo.id(), part.id(), loc.id(), 3, PartAction.RESERVE, "tech-1");
+                workOrderService.applyPart(TENANT_A, wo.id(), part.id(), loc.id(), 3, PartAction.RESERVE, "tech-1");
         assertThat(afterReserve.qty()).isEqualTo(5);
         assertThat(afterReserve.reserved()).isEqualTo(3);
 
         StockLevelDto afterRelease =
-                workOrderService.applyPart(tenantId, wo.id(), part.id(), loc.id(), 1, PartAction.RELEASE, "tech-1");
+                workOrderService.applyPart(TENANT_A, wo.id(), part.id(), loc.id(), 1, PartAction.RELEASE, "tech-1");
         assertThat(afterRelease.reserved()).isEqualTo(2);
 
         StockLevelDto afterIssue =
-                workOrderService.applyPart(tenantId, wo.id(), part.id(), loc.id(), 3, PartAction.ISSUE, "tech-1");
+                workOrderService.applyPart(TENANT_A, wo.id(), part.id(), loc.id(), 3, PartAction.ISSUE, "tech-1");
         assertThat(afterIssue.qty()).isEqualTo(2);
         assertThat(afterIssue.reserved()).isEqualTo(0);
 
-        assertThat(inventoryService.listMovements(tenantId, part.id())).hasSize(4);
+        assertThat(inventoryService.listMovements(TENANT_A, part.id())).hasSize(4);
     }
 
     private void transitionHttp(UUID woId, String body) throws Exception {
         mvc.perform(post("/api/v1/work-orders/{id}/transitions", woId)
+                        .with(TestAuth.as(TENANT_A, "admin-a", Role.ADMIN))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body))
                 .andExpect(status().isOk());

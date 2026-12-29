@@ -5,6 +5,7 @@
 |Spring components
 |_Controllers_
 
+* `c.g.c.t.AuditController`
 * `c.g.c.t.AuthController`
 
 _Services_
@@ -12,10 +13,12 @@ _Services_
 * `c.g.c.t.AuditService`
 * `c.g.c.t.CounterService`
 * `c.g.c.t.IdempotencyService`
+* `c.g.c.t.QuotaEnforcementService`
 * `c.g.c.t.TenantJobRunner`
 
 _Others_
 
+* `c.g.c.t.BenchAuthFilter`
 * `c.g.c.t.SecurityConfig`
 * `c.g.c.t.ShedLockConfig`
 * `c.g.c.t.TenantPrincipalFilter`

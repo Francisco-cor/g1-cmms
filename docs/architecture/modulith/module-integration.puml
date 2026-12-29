@@ -32,10 +32,10 @@ Rel(G1CmmsApplication.G1CmmsApplication.Inventory, G1CmmsApplication.G1CmmsAppli
 Rel(G1CmmsApplication.G1CmmsApplication.Workorders, G1CmmsApplication.G1CmmsApplication.Shared, "depends on", $techn="", $tags="", $link="")
 Rel(G1CmmsApplication.G1CmmsApplication.Workorders, G1CmmsApplication.G1CmmsApplication.Tenancy, "uses", $techn="", $tags="", $link="")
 Rel(G1CmmsApplication.G1CmmsApplication.Workorders, G1CmmsApplication.G1CmmsApplication.Inventory, "uses", $techn="", $tags="", $link="")
-Rel(G1CmmsApplication.G1CmmsApplication.Integration, G1CmmsApplication.G1CmmsApplication.Inventory, "listens to", $techn="", $tags="", $link="")
 Rel(G1CmmsApplication.G1CmmsApplication.Integration, G1CmmsApplication.G1CmmsApplication.Workorders, "listens to", $techn="", $tags="", $link="")
-Rel(G1CmmsApplication.G1CmmsApplication.Integration, G1CmmsApplication.G1CmmsApplication.Tenancy, "depends on", $techn="", $tags="", $link="")
+Rel(G1CmmsApplication.G1CmmsApplication.Integration, G1CmmsApplication.G1CmmsApplication.Inventory, "listens to", $techn="", $tags="", $link="")
 Rel(G1CmmsApplication.G1CmmsApplication.Integration, G1CmmsApplication.G1CmmsApplication.Shared, "depends on", $techn="", $tags="", $link="")
+Rel(G1CmmsApplication.G1CmmsApplication.Integration, G1CmmsApplication.G1CmmsApplication.Tenancy, "uses", $techn="", $tags="", $link="")
 
 SHOW_LEGEND(true)
 hide stereotypes

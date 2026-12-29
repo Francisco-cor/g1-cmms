@@ -12,4 +12,5 @@
 * `c.g.c.i.InventoryFacade` (in Inventory)
 * `c.g.c.t.CounterService` (in Tenancy)
 * `c.g.c.t.AuditService` (in Tenancy)
+* `c.g.c.t.QuotaEnforcementService` (in Tenancy)
 |===

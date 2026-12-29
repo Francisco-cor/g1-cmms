@@ -18,6 +18,8 @@ _Event listeners_
 _Others_
 
 * `c.g.c.i.NotificationChannel` (via `c.g.c.i.PilotNotificationAdapter`)
+|Bean references
+|* `c.g.c.t.QuotaEnforcementService` (in Tenancy)
 |Events listened to
 |* `c.g.c.i.PartBelowReorderPointEvent` 
 * `c.g.c.w.WorkOrderCompletedEvent` 

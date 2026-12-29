@@ -6,6 +6,10 @@
 |_Services_
 
 * `c.g.c.d.DemoPlantSeeder`
+
+_Others_
+
+* `c.g.c.d.BenchDemoBootstrap`
 |Bean references
 |* `c.g.c.t.TenantJobRunner` (in Tenancy)
 |===

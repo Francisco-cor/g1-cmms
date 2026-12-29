@@ -1,0 +1,79 @@
+{
+  "realm": "g1-cmms",
+  "enabled": true,
+  "organizationsEnabled": true,
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "roles": {
+    "realm": [
+      { "name": "ADMIN", "description": "Tenant administrator" },
+      { "name": "PLANNER", "description": "Maintenance planner" },
+      { "name": "TECHNICIAN", "description": "Field technician" },
+      { "name": "REQUESTER", "description": "Operator / failure requester" },
+      { "name": "VIEWER", "description": "Read-only observer" }
+    ]
+  },
+  "organizations": [
+    {
+      "name": "plant-alpha",
+      "alias": "plant-alpha",
+      "enabled": true,
+      "domains": [{ "name": "alpha.g1-cmms.local", "verified": true }],
+      "attributes": { "tenant_id": ["00000000-0000-0000-0000-000000000001"] }
+    },
+    {
+      "name": "plant-beta",
+      "alias": "plant-beta",
+      "enabled": true,
+      "domains": [{ "name": "beta.g1-cmms.local", "verified": true }],
+      "attributes": { "tenant_id": ["00000000-0000-0000-0000-000000000002"] }
+    }
+  ],
+  "clients": [
+    {
+      "clientId": "g1-bff",
+      "name": "G1 CMMS Backend-for-Frontend",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "change-me-in-secrets-manager",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "redirectUris": ["http://localhost:8080/login/oauth2/code/keycloak", "https://*.g1-cmms.dev/login/oauth2/code/keycloak"],
+      "webOrigins": ["http://localhost:5173", "https://*.g1-cmms.dev"],
+      "protocolMappers": [
+        {
+          "name": "tenant-id-mapper",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "config": {
+            "user.attribute": "tenant_id",
+            "claim.name": "tenant_id",
+            "jsonType.label": "String",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "g2-assistant-service",
+      "name": "G2 AI Companion Service Account",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "secret": "change-me-g2-service-secret",
+      "defaultClientScopes": ["profile", "email", "suggestions:write"]
+    }
+  ],
+  "clientScopes": [
+    {
+      "name": "suggestions:write",
+      "description": "Allows G2 AI companion to submit human-reviewed work-order suggestions",
+      "protocol": "openid-connect"
+    }
+  ]
+}

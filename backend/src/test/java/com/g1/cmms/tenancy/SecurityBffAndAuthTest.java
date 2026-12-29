@@ -161,4 +161,13 @@ class SecurityBffAndAuthTest extends PostgresTestBase {
         assertThat(visited).contains(TENANT_A, TENANT_B);
         assertThat(TenantContext.currentTenantIdOrNull()).isNull();
     }
+
+    @Test
+    void benchAuthFilterRefusesToStartWhenOidcIsEnabled() {
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> new BenchAuthFilter(true))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("OIDC");
+        org.assertj.core.api.Assertions.assertThatCode(() -> new BenchAuthFilter(false))
+                .doesNotThrowAnyException();
+    }
 }

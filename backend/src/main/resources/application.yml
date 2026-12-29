@@ -35,6 +35,8 @@ g1:
   security:
     oidc-enabled: ${G1_OIDC_ENABLED:false}
     csrf-enabled: ${G1_CSRF_ENABLED:true}
+  ratelimit:
+    requests-per-minute: ${G1_RATELIMIT_RPM:600}
 
 management:
   endpoints:

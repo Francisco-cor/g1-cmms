@@ -3,6 +3,7 @@ package com.g1.cmms.tenancy;
 import jakarta.servlet.http.HttpServletResponse;
 import java.net.URI;
 import java.time.Instant;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -27,6 +28,7 @@ public class SecurityConfig {
             HttpSecurity http,
             TenantPrincipalFilter tenantPrincipalFilter,
             TenantRateLimitFilter tenantRateLimitFilter,
+            ObjectProvider<BenchAuthFilter> benchAuthFilterProvider,
             ObjectMapper objectMapper,
             @Value("${g1.security.oidc-enabled:false}") boolean oidcEnabled,
             @Value("${g1.security.csrf-enabled:true}") boolean csrfEnabled)
@@ -45,6 +47,11 @@ public class SecurityConfig {
                                 res, objectMapper, HttpStatus.FORBIDDEN, "Forbidden", "Insufficient permissions")))
                 .addFilterAfter(tenantPrincipalFilter, AnonymousAuthenticationFilter.class)
                 .addFilterAfter(tenantRateLimitFilter, TenantPrincipalFilter.class);
+
+        BenchAuthFilter benchFilter = benchAuthFilterProvider.getIfAvailable();
+        if (benchFilter != null) {
+            http.addFilterBefore(benchFilter, AnonymousAuthenticationFilter.class);
+        }
 
         if (csrfEnabled) {
             http.csrf(csrf -> csrf.csrfTokenRepository(CookieCsrfTokenRepository.withHttpOnlyFalse())

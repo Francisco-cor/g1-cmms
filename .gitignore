@@ -24,6 +24,7 @@ secrets/
 
 # Java / Gradle
 .gradle/
+.jqwik-database
 build/
 out/
 target/

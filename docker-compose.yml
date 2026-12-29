@@ -13,6 +13,26 @@ services:
       timeout: 3s
       retries: 10
 
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.1
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+    volumes:
+      - ./infra/keycloak/g1-realm.json:/opt/keycloak/data/import/g1-realm.json:ro
+    ports:
+      - "8180:8080"
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.120.0
+    command: ["--config=/etc/otel-collector-config.yaml"]
+    volumes:
+      - ./infra/observability/otel-collector-config.yaml:/etc/otel-collector-config.yaml:ro
+    ports:
+      - "4317:4317"
+      - "4318:4318"
+
   backend:
     build: ./backend
     depends_on:
@@ -20,8 +40,11 @@ services:
         condition: service_healthy
     environment:
       DB_URL: jdbc:postgresql://postgres:5432/g1_dev
-      DB_USERNAME: g1_owner
-      DB_PASSWORD: g1_owner_pass
+      DB_APP_USERNAME: g1_app
+      DB_APP_PASSWORD: g1_app_pass
+      DB_MIGRATION_USERNAME: g1_owner
+      DB_MIGRATION_PASSWORD: g1_owner_pass
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
     ports:
       - "8080:8080"
 

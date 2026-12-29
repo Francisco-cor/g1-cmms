@@ -1,0 +1,68 @@
+{
+  "title": "G1 CMMS — SLO & Error Budget Overview",
+  "uid": "g1-cmms-slo",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "30s",
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "API Availability (28d SLO: 99.5%)",
+      "gridPos": { "h": 6, "w": 6, "x": 0, "y": 0 },
+      "targets": [
+        {
+          "expr": "100 * (sum(rate(http_server_requests_seconds_count{uri=~\"/api/.*\",status!~\"5..\"}[1h])) / sum(rate(http_server_requests_seconds_count{uri=~\"/api/.*\"}[1h])))"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "GET p95 Latency (Target < 300ms)",
+      "gridPos": { "h": 6, "w": 9, "x": 6, "y": 0 },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum(rate(http_server_requests_seconds_bucket{method=\"GET\",uri=~\"/api/.*\"}[5m])) by (le)) * 1000"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "POST p95 Latency (Target < 500ms)",
+      "gridPos": { "h": 6, "w": 9, "x": 15, "y": 0 },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum(rate(http_server_requests_seconds_bucket{method=\"POST\",uri=~\"/api/.*\"}[5m])) by (le)) * 1000"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Multi-Window Burn Rate (1h Fast vs 6h Slow)",
+      "gridPos": { "h": 6, "w": 12, "x": 0, "y": 6 },
+      "targets": [
+        {
+          "expr": "(1 - (sum(rate(http_server_requests_seconds_count{uri=~\"/api/.*\",status!~\"5..\"}[1h])) / sum(rate(http_server_requests_seconds_count{uri=~\"/api/.*\"}[1h])))) / 0.005",
+          "legendFormat": "1h Burn Rate (page >= 14.4)"
+        },
+        {
+          "expr": "(1 - (sum(rate(http_server_requests_seconds_count{uri=~\"/api/.*\",status!~\"5..\"}[6h])) / sum(rate(http_server_requests_seconds_count{uri=~\"/api/.*\"}[6h])))) / 0.005",
+          "legendFormat": "6h Burn Rate (ticket >= 6.0)"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "HikariCP Active vs Max Connections",
+      "gridPos": { "h": 6, "w": 12, "x": 12, "y": 6 },
+      "targets": [
+        { "expr": "hikaricp_connections_active", "legendFormat": "active" },
+        { "expr": "hikaricp_connections_max", "legendFormat": "max" }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,36 @@
+# G1 CMMS Service Level Objectives (28-day rolling window) — F4
+service: g1-cmms-api
+window: 28d
+
+slos:
+  - name: api-availability
+    description: Proportion of /api/** HTTP requests returning non-5xx status codes
+    target: 0.995 # 99.5% -> ~3.36 hours error budget per 28 days
+    sli:
+      good: sum(rate(http_server_requests_seconds_count{uri=~"/api/.*",status!~"5.."}[5m]))
+      total: sum(rate(http_server_requests_seconds_count{uri=~"/api/.*"}[5m]))
+    burn_rate_alerts:
+      - severity: page
+        name: HighErrorBudgetBurnFast
+        long_window: 1h
+        short_window: 5m
+        burn_rate: 14.4 # Consumes 2% of 28d budget in 1h
+      - severity: ticket
+        name: HighErrorBudgetBurnSlow
+        long_window: 6h
+        short_window: 30m
+        burn_rate: 6.0 # Consumes 5% of 28d budget in 6h
+
+  - name: api-latency-get
+    description: 95% of GET /api/** requests complete under 300ms
+    target: 0.95
+    threshold_ms: 300
+
+  - name: api-latency-post
+    description: 95% of POST /api/** requests complete under 500ms
+    target: 0.95
+    threshold_ms: 500
+
+  - name: preventive-freshness
+    description: 99% of scheduled preventive work orders generated prior to their lead_days horizon
+    target: 0.99

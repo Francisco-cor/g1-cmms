@@ -44,6 +44,9 @@ dependencies {
     implementation("org.springframework.modulith:spring-modulith-starter-core")
     implementation("org.flywaydb:flyway-database-postgresql")
     implementation("org.jspecify:jspecify:1.0.0")
+    implementation("com.bucket4j:bucket4j_jdk17-core:8.24.0")
+    implementation("net.javacrumbs.shedlock:shedlock-spring:7.13.0")
+    implementation("net.javacrumbs.shedlock:shedlock-provider-jdbc-template:7.13.0")
     runtimeOnly("org.postgresql:postgresql")
 
     errorprone("com.google.errorprone:error_prone_core:2.54.0")

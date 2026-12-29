@@ -26,6 +26,7 @@ public class SecurityConfig {
     SecurityFilterChain securityFilterChain(
             HttpSecurity http,
             TenantPrincipalFilter tenantPrincipalFilter,
+            TenantRateLimitFilter tenantRateLimitFilter,
             ObjectMapper objectMapper,
             @Value("${g1.security.oidc-enabled:false}") boolean oidcEnabled,
             @Value("${g1.security.csrf-enabled:true}") boolean csrfEnabled)
@@ -42,7 +43,8 @@ public class SecurityConfig {
                                 res, objectMapper, HttpStatus.UNAUTHORIZED, "Unauthorized", "Authentication required"))
                         .accessDeniedHandler((req, res, ex) -> writeProblem(
                                 res, objectMapper, HttpStatus.FORBIDDEN, "Forbidden", "Insufficient permissions")))
-                .addFilterAfter(tenantPrincipalFilter, AnonymousAuthenticationFilter.class);
+                .addFilterAfter(tenantPrincipalFilter, AnonymousAuthenticationFilter.class)
+                .addFilterAfter(tenantRateLimitFilter, TenantPrincipalFilter.class);
 
         if (csrfEnabled) {
             http.csrf(csrf -> csrf.csrfTokenRepository(CookieCsrfTokenRepository.withHttpOnlyFalse())

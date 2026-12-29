@@ -75,10 +75,12 @@ public abstract class PostgresTestBase {
         try (Connection c = openOwnerConnection();
                 var st = c.createStatement()) {
             st.execute("""
-                    TRUNCATE TABLE pm_occurrences, pm_plans, stock_movements, stock_levels,
-                                   stock_locations, parts, work_order_tasks, work_order_events,
-                                   work_orders, meter_readings, meters, assets, asset_models,
-                                   sites, failure_taxonomy, counters, audit_log, users RESTART IDENTITY CASCADE
+                    TRUNCATE TABLE suggestions, work_order_attachments, pm_occurrences, pm_plans,
+                                   stock_movements, stock_levels, stock_locations, parts,
+                                   work_order_tasks, work_order_events, work_orders,
+                                   meter_readings, meters, assets, asset_models, sites,
+                                   failure_taxonomy, counters, audit_log, users,
+                                   tenant_quotas, tenant_usage_events RESTART IDENTITY CASCADE
                     """);
             st.execute("""
                     INSERT INTO tenants (id, slug, name, plan)

@@ -6,9 +6,11 @@ import com.g1.cmms.shared.DomainException;
 import com.g1.cmms.tenancy.IdempotencyService;
 import com.g1.cmms.tenancy.TenantContext;
 import com.g1.cmms.workorders.HoldReason;
+import com.g1.cmms.workorders.WorkOrderAttachmentDto;
 import com.g1.cmms.workorders.WorkOrderDto;
 import com.g1.cmms.workorders.WorkOrderEventDto;
 import com.g1.cmms.workorders.WorkOrderStatus;
+import com.g1.cmms.workorders.WorkOrderTaskDto;
 import com.g1.cmms.workorders.WorkOrderType;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
@@ -22,6 +24,7 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -204,6 +207,73 @@ public class WorkOrderController {
                 req.qty(),
                 req.action(),
                 TenantContext.currentActor());
+    }
+
+    public record PatchWorkOrderRequest(
+            @Nullable String priority,
+            @Nullable String assignedTo,
+            @Nullable Instant dueAt) {}
+
+    public record CreateTaskRequest(@NotBlank String description) {}
+
+    public record ToggleTaskRequest(boolean done) {}
+
+    public record PresignAttachmentRequest(
+            @NotBlank String fileName,
+            @NotBlank String contentType,
+            @Min(1) long sizeBytes) {}
+
+    @PatchMapping("/work-orders/{id}")
+    @PreAuthorize("hasAnyRole('ADMIN','PLANNER')")
+    public WorkOrderDto patch(@PathVariable UUID id, @Valid @RequestBody PatchWorkOrderRequest req) {
+        return workOrderService.patchWorkOrder(
+                TenantContext.currentTenantId(),
+                id,
+                req.priority(),
+                req.assignedTo(),
+                req.dueAt(),
+                TenantContext.currentActor());
+    }
+
+    @GetMapping("/work-orders/{id}/tasks")
+    @PreAuthorize("hasAnyRole('ADMIN','PLANNER','TECHNICIAN','REQUESTER','VIEWER')")
+    public List<WorkOrderTaskDto> listTasks(@PathVariable UUID id) {
+        return workOrderService.listTasks(TenantContext.currentTenantId(), id);
+    }
+
+    @PostMapping("/work-orders/{id}/tasks")
+    @ResponseStatus(HttpStatus.CREATED)
+    @PreAuthorize("hasAnyRole('ADMIN','PLANNER')")
+    public WorkOrderTaskDto addTask(@PathVariable UUID id, @Valid @RequestBody CreateTaskRequest req) {
+        return workOrderService.addTask(TenantContext.currentTenantId(), id, req.description());
+    }
+
+    @PatchMapping("/work-orders/{id}/tasks/{taskId}")
+    @PreAuthorize("hasAnyRole('ADMIN','PLANNER','TECHNICIAN')")
+    public WorkOrderTaskDto toggleTask(
+            @PathVariable UUID id, @PathVariable UUID taskId, @Valid @RequestBody ToggleTaskRequest req) {
+        return workOrderService.toggleTask(
+                TenantContext.currentTenantId(), id, taskId, req.done(), TenantContext.currentActor());
+    }
+
+    @PostMapping("/work-orders/{id}/attachments/presign")
+    @ResponseStatus(HttpStatus.CREATED)
+    @PreAuthorize("hasAnyRole('ADMIN','PLANNER','TECHNICIAN')")
+    public WorkOrderAttachmentDto presignAttachment(
+            @PathVariable UUID id, @Valid @RequestBody PresignAttachmentRequest req) {
+        return workOrderService.presignAttachment(
+                TenantContext.currentTenantId(),
+                id,
+                req.fileName(),
+                req.contentType(),
+                req.sizeBytes(),
+                TenantContext.currentActor());
+    }
+
+    @GetMapping("/work-orders/{id}/attachments")
+    @PreAuthorize("hasAnyRole('ADMIN','PLANNER','TECHNICIAN','REQUESTER','VIEWER')")
+    public List<WorkOrderAttachmentDto> listAttachments(@PathVariable UUID id) {
+        return workOrderService.listAttachments(TenantContext.currentTenantId(), id);
     }
 
     @GetMapping("/failure-taxonomy")

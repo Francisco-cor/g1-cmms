@@ -221,6 +221,42 @@ public class PreventiveService {
         }
     }
 
+    @Transactional
+    public PmPlanDto patchPlan(
+            UUID tenantId,
+            UUID planId,
+            @Nullable String name,
+            @Nullable Boolean active,
+            @Nullable Integer leadDays,
+            @Nullable String rrule) {
+        PmPlanDto current = findById(tenantId, planId)
+                .orElseThrow(() -> new DomainException.NotFoundException("PM plan not found: " + planId));
+        int nextLeadDays = leadDays != null ? leadDays : current.leadDays();
+        if (nextLeadDays < 0) {
+            throw new DomainException.BadRequestException("leadDays must be >= 0");
+        }
+        String nextRrule = rrule != null ? rrule : current.rrule();
+        if (current.triggerType() == TriggerType.CALENDAR && nextRrule != null) {
+            RruleScheduler.nextAfter(Instant.now(), nextRrule);
+        }
+        String nextName = name != null && !name.isBlank() ? name.trim() : current.name();
+        boolean nextActive = active != null ? active : current.active();
+
+        jdbc.sql("""
+                        UPDATE pm_plans
+                        SET name = :name, active = :active, lead_days = :leadDays, rrule = :rrule
+                        WHERE tenant_id = :tenantId AND id = :id
+                        """)
+                .param("name", nextName)
+                .param("active", nextActive)
+                .param("leadDays", nextLeadDays)
+                .param("rrule", nextRrule)
+                .param("tenantId", tenantId)
+                .param("id", planId)
+                .update();
+        return findById(tenantId, planId).orElseThrow();
+    }
+
     private Optional<WorkOrderDto> createOccurrenceIfAbsent(
             UUID tenantId, PmPlanDto plan, String dueKey, Instant dueAt) {
         Integer existing = jdbc.sql("""

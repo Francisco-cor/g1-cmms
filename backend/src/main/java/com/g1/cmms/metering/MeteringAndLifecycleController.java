@@ -2,7 +2,11 @@ package com.g1.cmms.metering;
 
 import com.g1.cmms.integration.OutboxService;
 import com.g1.cmms.tenancy.IdempotencyService;
+import com.g1.cmms.tenancy.TenancyTier;
 import com.g1.cmms.tenancy.TenantContext;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotNull;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.LinkedHashMap;
@@ -15,6 +19,8 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import tools.jackson.databind.ObjectMapper;
@@ -85,6 +91,59 @@ public class MeteringAndLifecycleController {
         return Map.of("apiVersion", "2.0", "usage", summary);
     }
 
+    public record TenantQuotaDto(
+            UUID tenantId, TenancyTier isolationTier, int maxWorkOrdersMonth, int maxStorageMb, int maxAiCallsMonth) {}
+
+    public record UpdateQuotaRequest(
+            @NotNull TenancyTier isolationTier,
+            @Min(1) int maxWorkOrdersMonth,
+            @Min(1) int maxStorageMb,
+            @Min(0) int maxAiCallsMonth) {}
+
+    @GetMapping("/v1/metering/quotas")
+    @PreAuthorize("hasRole('ADMIN')")
+    @Transactional(readOnly = true)
+    public TenantQuotaDto getQuotas() {
+        UUID tenantId = TenantContext.currentTenantId();
+        return jdbc.sql("""
+                        SELECT tenant_id, isolation_tier, max_work_orders_month, max_storage_mb, max_ai_calls_month
+                        FROM tenant_quotas
+                        WHERE tenant_id = :t
+                        """)
+                .param("t", tenantId)
+                .query((rs, i) -> new TenantQuotaDto(
+                        rs.getObject("tenant_id", UUID.class),
+                        TenancyTier.valueOf(rs.getString("isolation_tier")),
+                        rs.getInt("max_work_orders_month"),
+                        rs.getInt("max_storage_mb"),
+                        rs.getInt("max_ai_calls_month")))
+                .optional()
+                .orElse(new TenantQuotaDto(tenantId, TenancyTier.POOL, 1000, 5120, 500));
+    }
+
+    @PutMapping("/v1/metering/quotas")
+    @PreAuthorize("hasRole('ADMIN')")
+    @Transactional
+    public TenantQuotaDto updateQuotas(@Valid @RequestBody UpdateQuotaRequest req) {
+        UUID tenantId = TenantContext.currentTenantId();
+        jdbc.sql("""
+                        INSERT INTO tenant_quotas (tenant_id, isolation_tier, max_work_orders_month, max_storage_mb, max_ai_calls_month)
+                        VALUES (:t, :tier, :wos, :mb, :ai)
+                        ON CONFLICT (tenant_id) DO UPDATE
+                        SET isolation_tier = EXCLUDED.isolation_tier,
+                            max_work_orders_month = EXCLUDED.max_work_orders_month,
+                            max_storage_mb = EXCLUDED.max_storage_mb,
+                            max_ai_calls_month = EXCLUDED.max_ai_calls_month
+                        """)
+                .param("t", tenantId)
+                .param("tier", req.isolationTier().name())
+                .param("wos", req.maxWorkOrdersMonth())
+                .param("mb", req.maxStorageMb())
+                .param("ai", req.maxAiCallsMonth())
+                .update();
+        return getQuotas();
+    }
+
     @DeleteMapping("/v1/tenant/purge")
     @PreAuthorize("hasRole('ADMIN')")
     @Transactional
@@ -95,6 +154,7 @@ public class MeteringAndLifecycleController {
 
         List<String> purgeOrder = List.of(
                 "suggestions",
+                "work_order_attachments",
                 "pm_occurrences",
                 "pm_plans",
                 "stock_movements",

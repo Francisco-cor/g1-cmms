@@ -16,6 +16,7 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -73,6 +74,19 @@ public class PreventiveController {
     @PreAuthorize("hasAnyRole('ADMIN','PLANNER','TECHNICIAN','VIEWER')")
     public List<PmPreviewItem> preview(@PathVariable UUID id, @RequestParam Instant from, @RequestParam Instant to) {
         return preventiveService.previewPlan(TenantContext.currentTenantId(), id, from, to);
+    }
+
+    public record PatchPmPlanRequest(
+            @Nullable String name,
+            @Nullable Boolean active,
+            @Nullable Integer leadDays,
+            @Nullable String rrule) {}
+
+    @PatchMapping("/{id}")
+    @PreAuthorize("hasAnyRole('ADMIN','PLANNER')")
+    public PmPlanDto patch(@PathVariable UUID id, @Valid @RequestBody PatchPmPlanRequest req) {
+        return preventiveService.patchPlan(
+                TenantContext.currentTenantId(), id, req.name(), req.active(), req.leadDays(), req.rrule());
     }
 
     @PostMapping("/generate")

@@ -7,9 +7,11 @@ import com.g1.cmms.inventory.StockLevelDto;
 import com.g1.cmms.shared.DomainException;
 import com.g1.cmms.tenancy.AuditService;
 import com.g1.cmms.tenancy.CounterService;
+import com.g1.cmms.tenancy.QuotaEnforcementService;
 import com.g1.cmms.tenancy.Role;
 import com.g1.cmms.tenancy.TenantContext;
 import com.g1.cmms.workorders.HoldReason;
+import com.g1.cmms.workorders.WorkOrderAttachmentDto;
 import com.g1.cmms.workorders.WorkOrderCompletedEvent;
 import com.g1.cmms.workorders.WorkOrderCreatedEvent;
 import com.g1.cmms.workorders.WorkOrderDto;
@@ -17,6 +19,7 @@ import com.g1.cmms.workorders.WorkOrderEventDto;
 import com.g1.cmms.workorders.WorkOrderFacade;
 import com.g1.cmms.workorders.WorkOrderStateMachine;
 import com.g1.cmms.workorders.WorkOrderStatus;
+import com.g1.cmms.workorders.WorkOrderTaskDto;
 import com.g1.cmms.workorders.WorkOrderType;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -37,11 +40,15 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class WorkOrderService implements WorkOrderFacade {
 
+    private static final long MAX_ATTACHMENT_BYTES = 10L * 1024L * 1024L;
+    private static final List<String> ALLOWED_CONTENT_TYPES = List.of("image/jpeg", "image/png", "application/pdf");
+
     private final JdbcClient jdbc;
     private final AssetFacade assetFacade;
     private final InventoryFacade inventoryFacade;
     private final CounterService counterService;
     private final AuditService auditService;
+    private final QuotaEnforcementService quotaEnforcementService;
     private final ApplicationEventPublisher events;
 
     public WorkOrderService(
@@ -50,12 +57,14 @@ public class WorkOrderService implements WorkOrderFacade {
             InventoryFacade inventoryFacade,
             CounterService counterService,
             AuditService auditService,
+            QuotaEnforcementService quotaEnforcementService,
             ApplicationEventPublisher events) {
         this.jdbc = jdbc;
         this.assetFacade = assetFacade;
         this.inventoryFacade = inventoryFacade;
         this.counterService = counterService;
         this.auditService = auditService;
+        this.quotaEnforcementService = quotaEnforcementService;
         this.events = events;
     }
 
@@ -84,6 +93,7 @@ public class WorkOrderService implements WorkOrderFacade {
 
     @Transactional
     public WorkOrderDto createWorkOrder(UUID tenantId, CreateWorkOrderCommand cmd, String actor) {
+        quotaEnforcementService.checkWorkOrderQuota(tenantId);
         if (!assetFacade.existsForTenant(tenantId, cmd.assetId())) {
             throw new DomainException.NotFoundException("Asset not found: " + cmd.assetId());
         }
@@ -408,6 +418,218 @@ public class WorkOrderService implements WorkOrderFacade {
                 .param("tenantId", tenantId)
                 .query(this::mapTaxonomy)
                 .list();
+    }
+
+    @Transactional
+    public WorkOrderDto patchWorkOrder(
+            UUID tenantId,
+            UUID id,
+            @Nullable String priority,
+            @Nullable String assignedTo,
+            @Nullable Instant dueAt,
+            String actor) {
+        WorkOrderDto current = findById(tenantId, id)
+                .orElseThrow(() -> new DomainException.NotFoundException("Work order not found: " + id));
+        if (current.status() == WorkOrderStatus.CLOSED || current.status() == WorkOrderStatus.CANCELLED) {
+            throw new DomainException.ConflictException("Cannot edit " + current.status() + " work order");
+        }
+        String nextPriority =
+                priority != null && !priority.isBlank() ? priority.trim().toUpperCase(Locale.ROOT) : current.priority();
+        String nextAssigned = assignedTo != null ? assignedTo.trim() : current.assignedTo();
+        Instant nextDue = dueAt != null ? dueAt : current.dueAt();
+
+        jdbc.sql("""
+                        UPDATE work_orders
+                        SET priority = :priority, assigned_to = :assignedTo, due_at = :dueAt, version = version + 1
+                        WHERE tenant_id = :tenantId AND id = :id
+                        """)
+                .param("priority", nextPriority)
+                .param("assignedTo", nextAssigned)
+                .param("dueAt", nextDue != null ? Timestamp.from(nextDue) : null)
+                .param("tenantId", tenantId)
+                .param("id", id)
+                .update();
+        auditService.record(
+                tenantId,
+                actor,
+                "PATCH",
+                "work_order",
+                id.toString(),
+                Map.of("priority", nextPriority, "assignedTo", nextAssigned != null ? nextAssigned : ""));
+        return findById(tenantId, id).orElseThrow();
+    }
+
+    @Transactional(readOnly = true)
+    public List<WorkOrderTaskDto> listTasks(UUID tenantId, UUID workOrderId) {
+        if (findById(tenantId, workOrderId).isEmpty()) {
+            throw new DomainException.NotFoundException("Work order not found: " + workOrderId);
+        }
+        return jdbc.sql("""
+                        SELECT id, work_order_id, seq, description, done, done_by, done_at
+                        FROM work_order_tasks
+                        WHERE tenant_id = :tenantId AND work_order_id = :woId
+                        ORDER BY seq ASC
+                        """)
+                .param("tenantId", tenantId)
+                .param("woId", workOrderId)
+                .query(this::mapTask)
+                .list();
+    }
+
+    @Transactional
+    public WorkOrderTaskDto addTask(UUID tenantId, UUID workOrderId, String description) {
+        if (findById(tenantId, workOrderId).isEmpty()) {
+            throw new DomainException.NotFoundException("Work order not found: " + workOrderId);
+        }
+        int nextSeq = jdbc.sql("""
+                        SELECT COALESCE(MAX(seq), 0) + 1
+                        FROM work_order_tasks
+                        WHERE tenant_id = :tenantId AND work_order_id = :woId
+                        """)
+                .param("tenantId", tenantId)
+                .param("woId", workOrderId)
+                .query(Integer.class)
+                .single();
+        UUID taskId = UUID.randomUUID();
+        jdbc.sql("""
+                        INSERT INTO work_order_tasks (id, tenant_id, work_order_id, seq, description, done)
+                        VALUES (:id, :tenantId, :woId, :seq, :desc, false)
+                        """)
+                .param("id", taskId)
+                .param("tenantId", tenantId)
+                .param("woId", workOrderId)
+                .param("seq", nextSeq)
+                .param("desc", description.trim())
+                .update();
+        return new WorkOrderTaskDto(taskId, workOrderId, nextSeq, description.trim(), false, null, null);
+    }
+
+    @Transactional
+    public WorkOrderTaskDto toggleTask(UUID tenantId, UUID workOrderId, UUID taskId, boolean done, String actor) {
+        WorkOrderDto wo = findById(tenantId, workOrderId)
+                .orElseThrow(() -> new DomainException.NotFoundException("Work order not found: " + workOrderId));
+        if (TenantContext.currentRole() == Role.TECHNICIAN && !actor.equals(wo.assignedTo())) {
+            throw new DomainException.ForbiddenException("Technicians may only update tasks on assigned work orders");
+        }
+        Instant now = done ? Instant.now() : null;
+        int updated = jdbc.sql("""
+                        UPDATE work_order_tasks
+                        SET done = :done, done_by = :doneBy, done_at = :doneAt
+                        WHERE tenant_id = :tenantId AND work_order_id = :woId AND id = :taskId
+                        """)
+                .param("done", done)
+                .param("doneBy", done ? actor : null)
+                .param("doneAt", now != null ? Timestamp.from(now) : null)
+                .param("tenantId", tenantId)
+                .param("woId", workOrderId)
+                .param("taskId", taskId)
+                .update();
+        if (updated == 0) {
+            throw new DomainException.NotFoundException("Task not found: " + taskId);
+        }
+        return jdbc.sql("""
+                        SELECT id, work_order_id, seq, description, done, done_by, done_at
+                        FROM work_order_tasks
+                        WHERE tenant_id = :tenantId AND id = :taskId
+                        """)
+                .param("tenantId", tenantId)
+                .param("taskId", taskId)
+                .query(this::mapTask)
+                .single();
+    }
+
+    @Transactional
+    public WorkOrderAttachmentDto presignAttachment(
+            UUID tenantId, UUID workOrderId, String fileName, String contentType, long sizeBytes, String actor) {
+        if (findById(tenantId, workOrderId).isEmpty()) {
+            throw new DomainException.NotFoundException("Work order not found: " + workOrderId);
+        }
+        String normalizedMime = contentType.trim().toLowerCase(Locale.ROOT);
+        if (!ALLOWED_CONTENT_TYPES.contains(normalizedMime)) {
+            throw new DomainException.BadRequestException(
+                    "Unsupported attachment content type: " + contentType + " (allowed: JPEG, PNG, PDF)");
+        }
+        if (sizeBytes <= 0 || sizeBytes > MAX_ATTACHMENT_BYTES) {
+            throw new DomainException.BadRequestException("Attachment size must be between 1 byte and 10 MB");
+        }
+        String safeName = fileName.trim().replaceAll("[^a-zA-Z0-9._-]", "_");
+        UUID id = UUID.randomUUID();
+        String s3Key = "tenants/" + tenantId + "/work-orders/" + workOrderId + "/" + id + "-" + safeName;
+        Instant now = Instant.now();
+
+        jdbc.sql("""
+                        INSERT INTO work_order_attachments (
+                            id, tenant_id, work_order_id, file_name, content_type, size_bytes, s3_key, uploaded_by, created_at
+                        )
+                        VALUES (:id, :tenantId, :woId, :fileName, :mime, :size, :s3Key, :by, :at)
+                        """)
+                .param("id", id)
+                .param("tenantId", tenantId)
+                .param("woId", workOrderId)
+                .param("fileName", safeName)
+                .param("mime", normalizedMime)
+                .param("size", sizeBytes)
+                .param("s3Key", s3Key)
+                .param("by", actor)
+                .param("at", Timestamp.from(now))
+                .update();
+
+        long mbRoundedUp = Math.max(1L, (sizeBytes + (1024L * 1024L) - 1L) / (1024L * 1024L));
+        jdbc.sql("""
+                        INSERT INTO tenant_usage_events (id, tenant_id, metric, quantity, recorded_at)
+                        VALUES (:id, :tenantId, 'STORAGE_MB', :qty, :at)
+                        """)
+                .param("id", UUID.randomUUID())
+                .param("tenantId", tenantId)
+                .param("qty", mbRoundedUp)
+                .param("at", Timestamp.from(now))
+                .update();
+
+        String presignedUrl =
+                "https://g1-cmms-attachments.s3.amazonaws.com/" + s3Key + "?X-Amz-Expires=900&X-Amz-SignedHeaders=host";
+        return new WorkOrderAttachmentDto(
+                id, workOrderId, safeName, normalizedMime, sizeBytes, s3Key, presignedUrl, actor, now);
+    }
+
+    @Transactional(readOnly = true)
+    public List<WorkOrderAttachmentDto> listAttachments(UUID tenantId, UUID workOrderId) {
+        if (findById(tenantId, workOrderId).isEmpty()) {
+            throw new DomainException.NotFoundException("Work order not found: " + workOrderId);
+        }
+        return jdbc.sql("""
+                        SELECT id, work_order_id, file_name, content_type, size_bytes, s3_key, uploaded_by, created_at
+                        FROM work_order_attachments
+                        WHERE tenant_id = :tenantId AND work_order_id = :woId
+                        ORDER BY created_at DESC
+                        """)
+                .param("tenantId", tenantId)
+                .param("woId", workOrderId)
+                .query((rs, i) -> {
+                    String s3Key = rs.getString("s3_key");
+                    return new WorkOrderAttachmentDto(
+                            rs.getObject("id", UUID.class),
+                            rs.getObject("work_order_id", UUID.class),
+                            rs.getString("file_name"),
+                            rs.getString("content_type"),
+                            rs.getLong("size_bytes"),
+                            s3Key,
+                            "https://g1-cmms-attachments.s3.amazonaws.com/" + s3Key + "?X-Amz-Expires=900",
+                            rs.getString("uploaded_by"),
+                            rs.getTimestamp("created_at").toInstant());
+                })
+                .list();
+    }
+
+    private WorkOrderTaskDto mapTask(ResultSet rs, int i) throws SQLException {
+        Timestamp doneAt = rs.getTimestamp("done_at");
+        return new WorkOrderTaskDto(
+                rs.getObject("id", UUID.class),
+                rs.getObject("work_order_id", UUID.class),
+                rs.getInt("seq"),
+                rs.getString("description"),
+                rs.getBoolean("done"),
+                rs.getString("done_by"),
+                doneAt != null ? doneAt.toInstant() : null);
     }
 
     private void appendEvent(

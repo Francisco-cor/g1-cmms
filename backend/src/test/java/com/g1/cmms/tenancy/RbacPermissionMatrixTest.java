@@ -67,6 +67,8 @@ class RbacPermissionMatrixTest extends PostgresTestBase {
                         {"assetId":"%s","title":"WO by %s"}""".formatted(seededAssetId, role.name());
                 case "/api/v1/parts" -> """
                         {"sku":"SKU-%s","name":"Part %s","unit":"EA","reorderPoint":1}""".formatted(role.name(), role.name());
+                case "/api/v1/sites" -> """
+                        {"name":"Site-%s"}""".formatted(role.name());
                 default -> "{}";
             };
             mvc.perform(post(path)

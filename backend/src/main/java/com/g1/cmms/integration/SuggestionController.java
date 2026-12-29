@@ -1,6 +1,7 @@
 package com.g1.cmms.integration;
 
 import com.g1.cmms.shared.DomainException;
+import com.g1.cmms.tenancy.QuotaEnforcementService;
 import com.g1.cmms.tenancy.TenantContext;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -38,10 +39,13 @@ public class SuggestionController {
 
     private final JdbcClient jdbc;
     private final ObjectMapper objectMapper;
+    private final QuotaEnforcementService quotaEnforcementService;
 
-    public SuggestionController(JdbcClient jdbc, ObjectMapper objectMapper) {
+    public SuggestionController(
+            JdbcClient jdbc, ObjectMapper objectMapper, QuotaEnforcementService quotaEnforcementService) {
         this.jdbc = jdbc;
         this.objectMapper = objectMapper;
+        this.quotaEnforcementService = quotaEnforcementService;
     }
 
     public record CreateSuggestionRequest(
@@ -75,6 +79,7 @@ public class SuggestionController {
     public SuggestionDto submitSuggestion(
             @PathVariable UUID workOrderId, @Valid @RequestBody CreateSuggestionRequest req) {
         UUID tenantId = TenantContext.currentTenantId();
+        quotaEnforcementService.checkAiQuota(tenantId);
         Integer woExists = jdbc.sql("SELECT COUNT(*) FROM work_orders WHERE tenant_id = :t AND id = :id")
                 .param("t", tenantId)
                 .param("id", workOrderId)

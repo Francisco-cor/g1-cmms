@@ -1,8 +1,11 @@
 package com.g1.cmms.assets.internal;
 
 import com.g1.cmms.assets.AssetDto;
+import com.g1.cmms.assets.AssetModelDto;
 import com.g1.cmms.assets.AssetTreeNode;
 import com.g1.cmms.assets.MeterDto;
+import com.g1.cmms.assets.MeterReadingDto;
+import com.g1.cmms.assets.SiteDto;
 import com.g1.cmms.shared.CursorPage;
 import com.g1.cmms.shared.DomainException;
 import com.g1.cmms.tenancy.TenantContext;
@@ -10,6 +13,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpHeaders;
@@ -61,6 +65,11 @@ public class AssetController {
 
     public record RecordReadingRequest(
             double value, @Nullable Instant readAt) {}
+
+    public record CreateSiteRequest(@NotBlank String name) {}
+
+    public record CreateAssetModelRequest(
+            @NotBlank String manufacturer, @NotBlank String model) {}
 
     @GetMapping("/assets")
     @PreAuthorize("hasAnyRole('ADMIN','PLANNER','TECHNICIAN','REQUESTER','VIEWER')")
@@ -136,6 +145,38 @@ public class AssetController {
     @PreAuthorize("hasAnyRole('ADMIN','PLANNER','TECHNICIAN')")
     public MeterDto recordReading(@PathVariable UUID id, @Valid @RequestBody RecordReadingRequest req) {
         return assetService.recordReading(TenantContext.currentTenantId(), id, req.value(), req.readAt());
+    }
+
+    @GetMapping("/meters/{id}/readings")
+    @PreAuthorize("hasAnyRole('ADMIN','PLANNER','TECHNICIAN','VIEWER')")
+    public List<MeterReadingDto> listReadings(@PathVariable UUID id, @RequestParam(defaultValue = "50") int limit) {
+        return assetService.listMeterReadings(TenantContext.currentTenantId(), id, limit);
+    }
+
+    @GetMapping("/sites")
+    @PreAuthorize("hasAnyRole('ADMIN','PLANNER','TECHNICIAN','REQUESTER','VIEWER')")
+    public List<SiteDto> listSites() {
+        return assetService.listSites(TenantContext.currentTenantId());
+    }
+
+    @PostMapping("/sites")
+    @ResponseStatus(HttpStatus.CREATED)
+    @PreAuthorize("hasAnyRole('ADMIN','PLANNER')")
+    public SiteDto createSite(@Valid @RequestBody CreateSiteRequest req) {
+        return assetService.createSite(TenantContext.currentTenantId(), req.name());
+    }
+
+    @GetMapping("/asset-models")
+    @PreAuthorize("hasAnyRole('ADMIN','PLANNER','TECHNICIAN','REQUESTER','VIEWER')")
+    public List<AssetModelDto> listAssetModels() {
+        return assetService.listAssetModels(TenantContext.currentTenantId());
+    }
+
+    @PostMapping("/asset-models")
+    @ResponseStatus(HttpStatus.CREATED)
+    @PreAuthorize("hasAnyRole('ADMIN','PLANNER')")
+    public AssetModelDto createAssetModel(@Valid @RequestBody CreateAssetModelRequest req) {
+        return assetService.createAssetModel(TenantContext.currentTenantId(), req.manufacturer(), req.model());
     }
 
     private @Nullable Long parseEtag(@Nullable String ifMatch) {

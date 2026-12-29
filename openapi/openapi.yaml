@@ -300,6 +300,86 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/KpiReportDto" }
+  /sites:
+    get:
+      operationId: listSites
+      responses:
+        "200": { description: Tenant plant sites }
+    post:
+      operationId: createSite
+      responses:
+        "201": { description: Site created }
+  /asset-models:
+    get:
+      operationId: listAssetModels
+      responses:
+        "200": { description: Asset models catalog (mapped to G2 manuals) }
+    post:
+      operationId: createAssetModel
+      responses:
+        "201": { description: Asset model created }
+  /work-orders/{id}:
+    patch:
+      operationId: patchWorkOrder
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200": { description: Work order priority/assignment updated }
+  /work-orders/{id}/tasks:
+    get:
+      operationId: listWorkOrderTasks
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200": { description: Work order checklist tasks }
+    post:
+      operationId: addWorkOrderTask
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "201": { description: Task added }
+  /work-orders/{id}/tasks/{taskId}:
+    patch:
+      operationId: toggleWorkOrderTask
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: taskId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200": { description: Task completion updated }
+  /work-orders/{id}/attachments/presign:
+    post:
+      operationId: presignWorkOrderAttachment
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "201": { description: Tenant-prefixed S3 presigned upload metadata }
+  /work-orders/{id}/suggestions:
+    get:
+      operationId: listSuggestions
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200": { description: G2 AI suggestions }
+    post:
+      operationId: submitSuggestion
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "201": { description: Pending suggestion created by G2 }
+  /metering/quotas:
+    get:
+      operationId: getTenantQuotas
+      responses:
+        "200": { description: Tenant monthly quotas }
+    put:
+      operationId: updateTenantQuotas
+      responses:
+        "200": { description: Tenant monthly quotas updated }
+  /audit-log:
+    get:
+      operationId: listAuditLog
+      responses:
+        "200": { description: Tenant append-only audit log }
 components:
   responses:
     ProblemNotFound:

@@ -2,9 +2,12 @@ package com.g1.cmms.assets.internal;
 
 import com.g1.cmms.assets.AssetDto;
 import com.g1.cmms.assets.AssetFacade;
+import com.g1.cmms.assets.AssetModelDto;
 import com.g1.cmms.assets.AssetTreeNode;
 import com.g1.cmms.assets.MeterDto;
+import com.g1.cmms.assets.MeterReadingDto;
 import com.g1.cmms.assets.MeterReadingRecordedEvent;
+import com.g1.cmms.assets.SiteDto;
 import com.g1.cmms.shared.CursorPage;
 import com.g1.cmms.shared.DomainException;
 import java.nio.charset.StandardCharsets;
@@ -326,6 +329,94 @@ public class AssetService implements AssetFacade {
 
         events.publishEvent(new MeterReadingRecordedEvent(tenantId, meterId, meter.assetId(), value, ts));
         return findMeterById(tenantId, meterId).orElseThrow();
+    }
+
+    @Transactional(readOnly = true)
+    public List<MeterReadingDto> listMeterReadings(UUID tenantId, UUID meterId, int limit) {
+        if (findMeterById(tenantId, meterId).isEmpty()) {
+            throw new DomainException.NotFoundException("Meter not found: " + meterId);
+        }
+        int safeLimit = Math.clamp(limit, 1, 200);
+        return jdbc.sql("""
+                        SELECT id, meter_id, value, read_at
+                        FROM meter_readings
+                        WHERE tenant_id = :tenantId AND meter_id = :meterId
+                        ORDER BY read_at DESC
+                        LIMIT :lim
+                        """)
+                .param("tenantId", tenantId)
+                .param("meterId", meterId)
+                .param("lim", safeLimit)
+                .query((rs, i) -> new MeterReadingDto(
+                        rs.getObject("id", UUID.class),
+                        rs.getObject("meter_id", UUID.class),
+                        rs.getDouble("value"),
+                        rs.getTimestamp("read_at").toInstant()))
+                .list();
+    }
+
+    @Transactional
+    public SiteDto createSite(UUID tenantId, String name) {
+        UUID id = UUID.randomUUID();
+        Instant now = Instant.now();
+        jdbc.sql("INSERT INTO sites (id, tenant_id, name, created_at) VALUES (:id, :t, :name, :at)")
+                .param("id", id)
+                .param("t", tenantId)
+                .param("name", name.trim())
+                .param("at", Timestamp.from(now))
+                .update();
+        return new SiteDto(id, tenantId, name.trim(), now);
+    }
+
+    @Transactional(readOnly = true)
+    public List<SiteDto> listSites(UUID tenantId) {
+        return jdbc.sql("SELECT id, tenant_id, name, created_at FROM sites WHERE tenant_id = :t ORDER BY name")
+                .param("t", tenantId)
+                .query((rs, i) -> new SiteDto(
+                        rs.getObject("id", UUID.class),
+                        rs.getObject("tenant_id", UUID.class),
+                        rs.getString("name"),
+                        rs.getTimestamp("created_at").toInstant()))
+                .list();
+    }
+
+    @Transactional
+    public AssetModelDto createAssetModel(UUID tenantId, String manufacturer, String model) {
+        UUID id = UUID.randomUUID();
+        Instant now = Instant.now();
+        try {
+            jdbc.sql("""
+                            INSERT INTO asset_models (id, tenant_id, manufacturer, model, created_at)
+                            VALUES (:id, :t, :mfr, :model, :at)
+                            """)
+                    .param("id", id)
+                    .param("t", tenantId)
+                    .param("mfr", manufacturer.trim())
+                    .param("model", model.trim())
+                    .param("at", Timestamp.from(now))
+                    .update();
+        } catch (DataIntegrityViolationException ex) {
+            throw new DomainException.ConflictException("Asset model already exists: " + manufacturer + " " + model);
+        }
+        return new AssetModelDto(id, tenantId, manufacturer.trim(), model.trim(), now);
+    }
+
+    @Transactional(readOnly = true)
+    public List<AssetModelDto> listAssetModels(UUID tenantId) {
+        return jdbc.sql("""
+                        SELECT id, tenant_id, manufacturer, model, created_at
+                        FROM asset_models
+                        WHERE tenant_id = :t
+                        ORDER BY manufacturer, model
+                        """)
+                .param("t", tenantId)
+                .query((rs, i) -> new AssetModelDto(
+                        rs.getObject("id", UUID.class),
+                        rs.getObject("tenant_id", UUID.class),
+                        rs.getString("manufacturer"),
+                        rs.getString("model"),
+                        rs.getTimestamp("created_at").toInstant()))
+                .list();
     }
 
     private AssetDto mapAsset(ResultSet rs, int rowNum) throws SQLException {

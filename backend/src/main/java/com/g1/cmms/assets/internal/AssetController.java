@@ -1,0 +1,144 @@
+package com.g1.cmms.assets.internal;
+
+import com.g1.cmms.assets.AssetDto;
+import com.g1.cmms.assets.AssetTreeNode;
+import com.g1.cmms.assets.MeterDto;
+import com.g1.cmms.shared.CursorPage;
+import com.g1.cmms.shared.DomainException;
+import com.g1.cmms.tenancy.TenantContext;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import java.time.Instant;
+import java.util.UUID;
+import org.jspecify.annotations.Nullable;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@RequestMapping("/api/v1")
+public class AssetController {
+
+    private final AssetService assetService;
+
+    public AssetController(AssetService assetService) {
+        this.assetService = assetService;
+    }
+
+    public record CreateAssetRequest(
+            @Nullable UUID siteId,
+            @Nullable UUID parentId,
+            @Nullable UUID assetModelId,
+            @NotBlank String code,
+            @NotBlank String name,
+            @Nullable String serial,
+            @Nullable String criticality,
+            @Nullable String status) {}
+
+    public record PatchAssetRequest(
+            @Nullable String name,
+            @Nullable String serial,
+            @Nullable String criticality,
+            @Nullable String status,
+            @Nullable UUID parentId) {}
+
+    public record CreateMeterRequest(
+            @NotNull UUID assetId,
+            @NotBlank String name,
+            @NotBlank String unit) {}
+
+    public record RecordReadingRequest(
+            double value, @Nullable Instant readAt) {}
+
+    @GetMapping("/assets")
+    public CursorPage<AssetDto> listAssets(
+            @RequestParam(required = false) @Nullable String status,
+            @RequestParam(required = false) @Nullable String criticality,
+            @RequestParam(required = false) @Nullable String cursor,
+            @RequestParam(defaultValue = "25") int limit) {
+        return assetService.listAssets(TenantContext.currentTenantId(), status, criticality, cursor, limit);
+    }
+
+    @PostMapping("/assets")
+    public ResponseEntity<AssetDto> createAsset(@Valid @RequestBody CreateAssetRequest req) {
+        AssetDto created = assetService.createAsset(
+                TenantContext.currentTenantId(),
+                new AssetService.CreateAssetCommand(
+                        req.siteId(),
+                        req.parentId(),
+                        req.assetModelId(),
+                        req.code(),
+                        req.name(),
+                        req.serial(),
+                        req.criticality(),
+                        req.status()));
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .eTag("\"" + created.version() + "\"")
+                .body(created);
+    }
+
+    @GetMapping("/assets/{id}")
+    public ResponseEntity<AssetDto> getAsset(@PathVariable UUID id) {
+        AssetDto asset = assetService
+                .findById(TenantContext.currentTenantId(), id)
+                .orElseThrow(() -> new DomainException.NotFoundException("Asset not found: " + id));
+        return ResponseEntity.ok().eTag("\"" + asset.version() + "\"").body(asset);
+    }
+
+    @PatchMapping("/assets/{id}")
+    public ResponseEntity<AssetDto> patchAsset(
+            @PathVariable UUID id,
+            @RequestHeader(value = HttpHeaders.IF_MATCH, required = false) @Nullable String ifMatch,
+            @Valid @RequestBody PatchAssetRequest req) {
+        Long expectedVersion = parseEtag(ifMatch);
+        AssetDto updated = assetService.patchAsset(
+                TenantContext.currentTenantId(),
+                id,
+                new AssetService.PatchAssetCommand(
+                        req.name(), req.serial(), req.criticality(), req.status(), req.parentId()),
+                expectedVersion);
+        return ResponseEntity.ok().eTag("\"" + updated.version() + "\"").body(updated);
+    }
+
+    @GetMapping("/assets/{id}/tree")
+    public AssetTreeNode getTree(@PathVariable UUID id) {
+        return assetService.getAssetTree(TenantContext.currentTenantId(), id);
+    }
+
+    @PostMapping("/meters")
+    @ResponseStatus(HttpStatus.CREATED)
+    public MeterDto createMeter(@Valid @RequestBody CreateMeterRequest req) {
+        return assetService.createMeter(
+                TenantContext.currentTenantId(),
+                new AssetService.CreateMeterCommand(req.assetId(), req.name(), req.unit()));
+    }
+
+    @PostMapping("/meters/{id}/readings")
+    @ResponseStatus(HttpStatus.CREATED)
+    public MeterDto recordReading(@PathVariable UUID id, @Valid @RequestBody RecordReadingRequest req) {
+        return assetService.recordReading(TenantContext.currentTenantId(), id, req.value(), req.readAt());
+    }
+
+    private @Nullable Long parseEtag(@Nullable String ifMatch) {
+        if (ifMatch == null || ifMatch.isBlank()) {
+            return null;
+        }
+        String cleaned = ifMatch.trim().replace("W/", "").replace("\"", "");
+        try {
+            return Long.parseLong(cleaned);
+        } catch (NumberFormatException ex) {
+            throw new DomainException.PreconditionFailedException("Malformed If-Match ETag: " + ifMatch);
+        }
+    }
+}

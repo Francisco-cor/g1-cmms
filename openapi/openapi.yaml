@@ -1,0 +1,541 @@
+openapi: 3.1.0
+info:
+  title: G1 CMMS API
+  version: 1.0.0
+  description: Multi-tenant Computerized Maintenance Management System API (v1).
+servers:
+  - url: /api/v1
+paths:
+  /assets:
+    get:
+      operationId: listAssets
+      summary: List assets with cursor pagination and filters
+      parameters:
+        - name: status
+          in: query
+          schema: { type: string }
+        - name: criticality
+          in: query
+          schema: { type: string, enum: [A, B, C] }
+        - name: cursor
+          in: query
+          schema: { type: string }
+        - name: limit
+          in: query
+          schema: { type: integer, default: 25, minimum: 1, maximum: 100 }
+      responses:
+        "200":
+          description: Cursor page of assets
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AssetCursorPage" }
+    post:
+      operationId: createAsset
+      summary: Create an asset
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateAssetRequest" }
+      responses:
+        "201":
+          description: Asset created
+          headers:
+            ETag: { schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AssetDto" }
+        "409": { $ref: "#/components/responses/ProblemConflict" }
+  /assets/{id}:
+    get:
+      operationId: getAsset
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Asset details
+          headers:
+            ETag: { schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AssetDto" }
+        "404": { $ref: "#/components/responses/ProblemNotFound" }
+    patch:
+      operationId: patchAsset
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: If-Match
+          in: header
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PatchAssetRequest" }
+      responses:
+        "200":
+          description: Updated asset
+          headers:
+            ETag: { schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AssetDto" }
+        "412": { $ref: "#/components/responses/ProblemPreconditionFailed" }
+  /assets/{id}/tree:
+    get:
+      operationId: getAssetTree
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Asset hierarchy subtree
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AssetTreeNode" }
+  /work-orders:
+    get:
+      operationId: listWorkOrders
+      parameters:
+        - name: status
+          in: query
+          schema: { $ref: "#/components/schemas/WorkOrderStatus" }
+        - name: assetId
+          in: query
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Work orders
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/WorkOrderDto" }
+    post:
+      operationId: createWorkOrder
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateWorkOrderRequest" }
+      responses:
+        "201":
+          description: Work order created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorkOrderDto" }
+  /work-orders/{id}/transitions:
+    post:
+      operationId: transitionWorkOrder
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TransitionRequest" }
+      responses:
+        "200":
+          description: Transitioned work order
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorkOrderDto" }
+        "409": { $ref: "#/components/responses/ProblemConflict" }
+  /work-orders/{id}/parts:
+    post:
+      operationId: applyWorkOrderPart
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WorkOrderPartRequest" }
+      responses:
+        "200":
+          description: Updated stock level
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StockLevelDto" }
+        "409": { $ref: "#/components/responses/ProblemConflict" }
+  /pm-plans:
+    get:
+      operationId: listPmPlans
+      responses:
+        "200":
+          description: Preventive maintenance plans
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/PmPlanDto" }
+    post:
+      operationId: createPmPlan
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreatePmPlanRequest" }
+      responses:
+        "201":
+          description: PM plan created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PmPlanDto" }
+  /pm-plans/{id}/preview:
+    get:
+      operationId: previewPmPlan
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: from
+          in: query
+          required: true
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          required: true
+          schema: { type: string, format: date-time }
+      responses:
+        "200":
+          description: Scheduled due dates
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/PmPreviewItem" }
+  /parts:
+    get:
+      operationId: listParts
+      responses:
+        "200":
+          description: Spare parts catalog
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/PartDto" }
+    post:
+      operationId: createPart
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreatePartRequest" }
+      responses:
+        "201":
+          description: Part created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PartDto" }
+  /parts/{id}/movements:
+    get:
+      operationId: listPartMovements
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Immutable movement ledger
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/StockMovementDto" }
+  /meters/{id}/readings:
+    post:
+      operationId: recordMeterReading
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [value]
+              properties:
+                value: { type: number }
+                readAt: { type: string, format: date-time }
+      responses:
+        "201":
+          description: Meter updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MeterDto" }
+  /reports/kpis:
+    get:
+      operationId: getKpis
+      parameters:
+        - name: from
+          in: query
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          schema: { type: string, format: date-time }
+      responses:
+        "200":
+          description: Maintenance KPIs
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/KpiReportDto" }
+components:
+  responses:
+    ProblemNotFound:
+      description: Resource not found (RFC 9457)
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/ProblemDetail" }
+    ProblemConflict:
+      description: Domain conflict (RFC 9457)
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/ProblemDetail" }
+    ProblemPreconditionFailed:
+      description: ETag mismatch (RFC 9457)
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/ProblemDetail" }
+  schemas:
+    ProblemDetail:
+      type: object
+      properties:
+        type: { type: string, format: uri }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        timestamp: { type: string, format: date-time }
+    AssetDto:
+      type: object
+      required: [id, tenantId, code, name, criticality, status, createdAt, version]
+      properties:
+        id: { type: string, format: uuid }
+        tenantId: { type: string, format: uuid }
+        siteId: { type: [string, "null"], format: uuid }
+        parentId: { type: [string, "null"], format: uuid }
+        assetModelId: { type: [string, "null"], format: uuid }
+        code: { type: string }
+        name: { type: string }
+        serial: { type: [string, "null"] }
+        criticality: { type: string, enum: [A, B, C] }
+        status: { type: string }
+        createdAt: { type: string, format: date-time }
+        version: { type: integer, format: int64 }
+    AssetCursorPage:
+      type: object
+      required: [items, limit]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/AssetDto" } }
+        nextCursor: { type: [string, "null"] }
+        limit: { type: integer }
+    AssetTreeNode:
+      type: object
+      required: [asset, children]
+      properties:
+        asset: { $ref: "#/components/schemas/AssetDto" }
+        children: { type: array, items: { $ref: "#/components/schemas/AssetTreeNode" } }
+    CreateAssetRequest:
+      type: object
+      required: [code, name]
+      properties:
+        siteId: { type: string, format: uuid }
+        parentId: { type: string, format: uuid }
+        assetModelId: { type: string, format: uuid }
+        code: { type: string }
+        name: { type: string }
+        serial: { type: string }
+        criticality: { type: string, enum: [A, B, C] }
+        status: { type: string }
+    PatchAssetRequest:
+      type: object
+      properties:
+        name: { type: string }
+        serial: { type: string }
+        criticality: { type: string, enum: [A, B, C] }
+        status: { type: string }
+        parentId: { type: string, format: uuid }
+    MeterDto:
+      type: object
+      required: [id, tenantId, assetId, name, unit, lastValue, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        tenantId: { type: string, format: uuid }
+        assetId: { type: string, format: uuid }
+        name: { type: string }
+        unit: { type: string }
+        lastValue: { type: number }
+        createdAt: { type: string, format: date-time }
+    WorkOrderStatus:
+      type: string
+      enum: [REQUESTED, APPROVED, SCHEDULED, IN_PROGRESS, ON_HOLD, COMPLETED, CLOSED, CANCELLED]
+    WorkOrderDto:
+      type: object
+      required: [id, tenantId, number, assetId, type, title, priority, status, downtimeMin, createdAt, version]
+      properties:
+        id: { type: string, format: uuid }
+        tenantId: { type: string, format: uuid }
+        number: { type: string }
+        assetId: { type: string, format: uuid }
+        type: { type: string, enum: [CORRECTIVE, PREVENTIVE, INSPECTION] }
+        title: { type: string }
+        description: { type: [string, "null"] }
+        priority: { type: string }
+        status: { $ref: "#/components/schemas/WorkOrderStatus" }
+        holdReason: { type: [string, "null"], enum: [PARTS, ACCESS, null] }
+        requestedBy: { type: [string, "null"] }
+        assignedTo: { type: [string, "null"] }
+        dueAt: { type: [string, "null"], format: date-time }
+        startedAt: { type: [string, "null"], format: date-time }
+        completedAt: { type: [string, "null"], format: date-time }
+        closedAt: { type: [string, "null"], format: date-time }
+        downtimeMin: { type: integer }
+        createdAt: { type: string, format: date-time }
+        version: { type: integer, format: int64 }
+    CreateWorkOrderRequest:
+      type: object
+      required: [assetId, title]
+      properties:
+        assetId: { type: string, format: uuid }
+        type: { type: string, enum: [CORRECTIVE, PREVENTIVE, INSPECTION] }
+        title: { type: string }
+        description: { type: string }
+        priority: { type: string }
+        assignedTo: { type: string }
+        dueAt: { type: string, format: date-time }
+    TransitionRequest:
+      type: object
+      required: [to]
+      properties:
+        to: { $ref: "#/components/schemas/WorkOrderStatus" }
+        holdReason: { type: string, enum: [PARTS, ACCESS] }
+        note: { type: string }
+        assignedTo: { type: string }
+        failureModeId: { type: string, format: uuid }
+        causeId: { type: string, format: uuid }
+        mechanismId: { type: string, format: uuid }
+        remedyId: { type: string, format: uuid }
+        downtimeMin: { type: integer, minimum: 0 }
+    WorkOrderPartRequest:
+      type: object
+      required: [partId, locationId, qty, action]
+      properties:
+        partId: { type: string, format: uuid }
+        locationId: { type: string, format: uuid }
+        qty: { type: integer, minimum: 1 }
+        action: { type: string, enum: [RESERVE, ISSUE, RELEASE] }
+    PartDto:
+      type: object
+      required: [id, tenantId, sku, name, unit, reorderPoint, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        tenantId: { type: string, format: uuid }
+        sku: { type: string }
+        name: { type: string }
+        unit: { type: string }
+        reorderPoint: { type: integer }
+        createdAt: { type: string, format: date-time }
+    CreatePartRequest:
+      type: object
+      required: [sku, name, unit, reorderPoint]
+      properties:
+        sku: { type: string }
+        name: { type: string }
+        unit: { type: string }
+        reorderPoint: { type: integer, minimum: 0 }
+    StockLevelDto:
+      type: object
+      required: [partId, locationId, qty, reserved]
+      properties:
+        partId: { type: string, format: uuid }
+        locationId: { type: string, format: uuid }
+        qty: { type: integer }
+        reserved: { type: integer }
+    StockMovementDto:
+      type: object
+      required: [id, tenantId, partId, locationId, qty, reason, actor, at]
+      properties:
+        id: { type: string, format: uuid }
+        tenantId: { type: string, format: uuid }
+        partId: { type: string, format: uuid }
+        locationId: { type: string, format: uuid }
+        qty: { type: integer }
+        reason: { type: string, enum: [RECEIPT, ISSUE, ADJUST, RESERVE, RELEASE] }
+        workOrderId: { type: [string, "null"], format: uuid }
+        actor: { type: string }
+        at: { type: string, format: date-time }
+    PmPlanDto:
+      type: object
+      required: [id, tenantId, assetId, name, triggerType, leadDays, taskTemplate, active]
+      properties:
+        id: { type: string, format: uuid }
+        tenantId: { type: string, format: uuid }
+        assetId: { type: string, format: uuid }
+        name: { type: string }
+        triggerType: { type: string, enum: [CALENDAR, METER] }
+        rrule: { type: [string, "null"] }
+        meterId: { type: [string, "null"], format: uuid }
+        everyUnits: { type: [number, "null"] }
+        leadDays: { type: integer }
+        taskTemplate: { type: array, items: { type: string } }
+        nextDueAt: { type: [string, "null"], format: date-time }
+        active: { type: boolean }
+    CreatePmPlanRequest:
+      type: object
+      required: [assetId, name, triggerType, leadDays]
+      properties:
+        assetId: { type: string, format: uuid }
+        name: { type: string }
+        triggerType: { type: string, enum: [CALENDAR, METER] }
+        rrule: { type: string }
+        meterId: { type: string, format: uuid }
+        everyUnits: { type: number }
+        leadDays: { type: integer, minimum: 0 }
+        taskTemplate: { type: array, items: { type: string } }
+        nextDueAt: { type: string, format: date-time }
+    PmPreviewItem:
+      type: object
+      required: [dueKey, dueAt]
+      properties:
+        dueKey: { type: string }
+        dueAt: { type: string, format: date-time }
+    KpiReportDto:
+      type: object
+      required: [from, to, mttrMinutes, mtbfHours, pmCompliancePercent, openBacklogCount, backlogByStatus, failuresByMode]
+      properties:
+        from: { type: string, format: date-time }
+        to: { type: string, format: date-time }
+        mttrMinutes: { type: number }
+        mtbfHours: { type: number }
+        pmCompliancePercent: { type: number }
+        openBacklogCount: { type: integer }
+        backlogByStatus: { type: object, additionalProperties: { type: integer } }
+        failuresByMode:
+          type: array
+          items:
+            type: object
+            properties:
+              code: { type: string }
+              name: { type: string }
+              count: { type: integer }
+              avgDowntimeMin: { type: number }

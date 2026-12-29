@@ -1,0 +1,7 @@
+[%autowidth.stretch, cols="h,a"]
+|===
+|Base package
+|`com.g1.cmms.shared`
+|Spring components
+|* `c.g.c.s.GlobalExceptionHandler`
+|===

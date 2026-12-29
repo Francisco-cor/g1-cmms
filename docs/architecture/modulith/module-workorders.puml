@@ -1,0 +1,40 @@
+@startuml
+title <size:24>Workorders</size>
+
+set separator none
+top to bottom direction
+
+<style>
+  root {
+    BackgroundColor: #ffffff
+    FontColor: #444444
+  }
+</style>
+
+!include <C4/C4>
+!include <C4/C4_Context>
+!include <C4/C4_Component>
+
+System_Boundary("G1CmmsApplication_boundary", "G1CmmsApplication", $tags="") {
+  Container_Boundary("G1CmmsApplication.G1CmmsApplication_boundary", "G1CmmsApplication", $tags="") {
+    Component(G1CmmsApplication.G1CmmsApplication.Shared, "Shared", $techn="Module", $descr="", $tags="", $link="")
+    Component(G1CmmsApplication.G1CmmsApplication.Tenancy, "Tenancy", $techn="Module", $descr="", $tags="", $link="")
+    Component(G1CmmsApplication.G1CmmsApplication.Assets, "Assets", $techn="Module", $descr="", $tags="", $link="")
+    Component(G1CmmsApplication.G1CmmsApplication.Inventory, "Inventory", $techn="Module", $descr="", $tags="", $link="")
+    Component(G1CmmsApplication.G1CmmsApplication.Workorders, "Workorders", $techn="Module", $descr="", $tags="", $link="")
+  }
+
+}
+
+Rel(G1CmmsApplication.G1CmmsApplication.Assets, G1CmmsApplication.G1CmmsApplication.Shared, "depends on", $techn="", $tags="", $link="")
+Rel(G1CmmsApplication.G1CmmsApplication.Assets, G1CmmsApplication.G1CmmsApplication.Tenancy, "depends on", $techn="", $tags="", $link="")
+Rel(G1CmmsApplication.G1CmmsApplication.Inventory, G1CmmsApplication.G1CmmsApplication.Shared, "depends on", $techn="", $tags="", $link="")
+Rel(G1CmmsApplication.G1CmmsApplication.Inventory, G1CmmsApplication.G1CmmsApplication.Tenancy, "depends on", $techn="", $tags="", $link="")
+Rel(G1CmmsApplication.G1CmmsApplication.Workorders, G1CmmsApplication.G1CmmsApplication.Shared, "depends on", $techn="", $tags="", $link="")
+Rel(G1CmmsApplication.G1CmmsApplication.Workorders, G1CmmsApplication.G1CmmsApplication.Assets, "uses", $techn="", $tags="", $link="")
+Rel(G1CmmsApplication.G1CmmsApplication.Workorders, G1CmmsApplication.G1CmmsApplication.Inventory, "uses", $techn="", $tags="", $link="")
+Rel(G1CmmsApplication.G1CmmsApplication.Workorders, G1CmmsApplication.G1CmmsApplication.Tenancy, "uses", $techn="", $tags="", $link="")
+
+SHOW_LEGEND(true)
+hide stereotypes
+@enduml

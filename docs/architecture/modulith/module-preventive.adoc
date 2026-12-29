@@ -1,0 +1,10 @@
+[%autowidth.stretch, cols="h,a"]
+|===
+|Base package
+|`com.g1.cmms.preventive`
+|Bean references
+|* `c.g.c.a.AssetFacade` (in Assets)
+* `c.g.c.w.WorkOrderFacade` (in Workorders)
+|Events listened to
+|* `c.g.c.a.MeterReadingRecordedEvent` 
+|===

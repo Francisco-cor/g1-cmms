@@ -1,0 +1,35 @@
+== G1CmmsApplication
+plantuml::components.puml[,,format=svg]
+
+== Shared
+plantuml::module-shared.puml[,,format=svg]
+include::module-shared.adoc[]
+
+== Tenancy
+plantuml::module-tenancy.puml[,,format=svg]
+include::module-tenancy.adoc[]
+
+== Assets
+plantuml::module-assets.puml[,,format=svg]
+include::module-assets.adoc[]
+
+== Inventory
+plantuml::module-inventory.puml[,,format=svg]
+include::module-inventory.adoc[]
+
+== Reporting
+plantuml::module-reporting.puml[,,format=svg]
+include::module-reporting.adoc[]
+
+== Workorders
+plantuml::module-workorders.puml[,,format=svg]
+include::module-workorders.adoc[]
+
+== Integration
+plantuml::module-integration.puml[,,format=svg]
+include::module-integration.adoc[]
+
+== Preventive
+plantuml::module-preventive.puml[,,format=svg]
+include::module-preventive.adoc[]
+

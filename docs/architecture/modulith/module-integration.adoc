@@ -1,0 +1,13 @@
+[%autowidth.stretch, cols="h,a"]
+|===
+|Base package
+|`com.g1.cmms.integration`
+|Spring components
+|_Event listeners_
+
+* `c.g.c.i.DomainEventRelay`
+|Events listened to
+|* `c.g.c.i.PartBelowReorderPointEvent` 
+* `c.g.c.w.WorkOrderCompletedEvent` 
+* `c.g.c.w.WorkOrderCreatedEvent` 
+|===

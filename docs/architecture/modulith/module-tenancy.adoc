@@ -1,0 +1,9 @@
+[%autowidth.stretch, cols="h,a"]
+|===
+|Base package
+|`com.g1.cmms.tenancy`
+|Spring components
+|_Services_
+
+* `c.g.c.t.CounterService`
+|===

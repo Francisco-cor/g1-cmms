@@ -1,0 +1,9 @@
+[%autowidth.stretch, cols="h,a"]
+|===
+|Base package
+|`com.g1.cmms.inventory`
+|Spring components
+|_Services_
+
+* `c.g.c.i.InventoryFacade` (via `c.g.c.i.internal.InventoryService`)
+|===

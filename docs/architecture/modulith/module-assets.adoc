@@ -1,0 +1,9 @@
+[%autowidth.stretch, cols="h,a"]
+|===
+|Base package
+|`com.g1.cmms.assets`
+|Spring components
+|_Services_
+
+* `c.g.c.a.AssetFacade` (via `c.g.c.a.internal.AssetService`)
+|===

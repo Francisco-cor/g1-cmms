@@ -183,6 +183,13 @@ export interface AuditLogEntryDto {
   diffJson: string;
 }
 
+export interface AuthMeDto {
+  authenticated: boolean;
+  subject: string;
+  tenantId: string;
+  role: string;
+}
+
 export interface ProblemDetail {
   type?: string;
   title?: string;

@@ -19,6 +19,7 @@ services:
     environment:
       KC_BOOTSTRAP_ADMIN_USERNAME: admin
       KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+      KC_HOSTNAME_STRICT: "false"
     volumes:
       - ./infra/keycloak/g1-realm.json:/opt/keycloak/data/import/g1-realm.json:ro
     ports:
@@ -44,13 +45,24 @@ services:
       DB_APP_PASSWORD: g1_app_pass
       DB_MIGRATION_USERNAME: g1_owner
       DB_MIGRATION_PASSWORD: g1_owner_pass
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-oidc}
+      OIDC_ISSUER_URI: ${OIDC_ISSUER_URI:-http://keycloak:8080/realms/g1-cmms}
+      KEYCLOAK_CLIENT_ID: ${KEYCLOAK_CLIENT_ID:-g1-bff}
+      KEYCLOAK_CLIENT_SECRET: ${KEYCLOAK_CLIENT_SECRET:-change-me-in-secrets-manager}
+      OTEL_METRICS_ENABLED: "true"
       OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/actuator/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
     ports:
       - "8080:8080"
 
   frontend:
     build: ./frontend
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
     ports:
-      - "5173:80"
+      - "5173:8080"

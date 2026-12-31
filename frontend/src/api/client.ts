@@ -2,6 +2,7 @@ import type {
   AssetDto,
   AssetModelDto,
   AuditLogEntryDto,
+  AuthMeDto,
   Criticality,
   CsvImportReport,
   CursorPage,
@@ -70,6 +71,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const cmmsApi = {
+  // BFF Session Identity
+  getAuthMe: () => request<AuthMeDto>('/auth/me'),
+
   // Assets, Sites, Models & QR
   listSites: () => request<SiteDto[]>('/sites'),
   createSite: (name: string) => request<SiteDto>('/sites', { method: 'POST', body: JSON.stringify({ name }) }),

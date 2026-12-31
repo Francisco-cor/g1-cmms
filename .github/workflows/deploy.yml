@@ -10,10 +10,11 @@ permissions:
   contents: read
 
 env:
-  AWS_REGION: us-east-1
+  AWS_REGION: ${{ vars.AWS_REGION || 'us-east-1' }}
   ECR_REPOSITORY: g1-cmms-prod-api
   ECS_CLUSTER: g1-cmms-prod-cluster
   ECS_SERVICE: g1-cmms-prod-api
+  API_TASK_FAMILY: g1-cmms-prod-api
   MIGRATE_TASK_FAMILY: g1-cmms-prod-flyway-migrate
 
 jobs:
@@ -53,22 +54,65 @@ jobs:
           format: cyclonedx-json
           output-file: sbom-api.cdx.json
 
+      - name: Upload CycloneDX SBOM Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sbom-api-${{ github.sha }}
+          path: sbom-api.cdx.json
+          retention-days: 90
+
       - name: Push Image to ECR
         run: docker push "$IMAGE"
 
-      - name: Run One-Shot Flyway Migration Task (ADR-014)
+      - name: Register Flyway Migration Task Revision for SHA Image
+        id: render-migrate
         run: |
-          aws ecs run-task \
+          aws ecs describe-task-definition --task-definition "$MIGRATE_TASK_FAMILY" \
+            --query 'taskDefinition' > migrate-td.json
+          jq --arg IMG "$IMAGE" \
+            'del(.taskDefinitionArn,.revision,.status,.requiresAttributes,.compatibilities,.registeredAt,.registeredBy)
+             | .containerDefinitions[0].image = $IMG' \
+            migrate-td.json > migrate-td-new.json
+          MIGRATE_TD_ARN=$(aws ecs register-task-definition \
+            --cli-input-json file://migrate-td-new.json \
+            --query 'taskDefinition.taskDefinitionArn' --output text)
+          echo "MIGRATE_TD_ARN=$MIGRATE_TD_ARN" >> "$GITHUB_ENV"
+
+      - name: Run & Verify One-Shot Flyway Migration Task (ADR-014)
+        run: |
+          TASK_ARN=$(aws ecs run-task \
             --cluster "$ECS_CLUSTER" \
             --launch-type FARGATE \
-            --task-definition "$MIGRATE_TASK_FAMILY" \
-            --network-configuration "awsvpcConfiguration={subnets=[${{ vars.ECS_SUBNETS }}],securityGroups=[${{ vars.ECS_SG_ID }}],assignPublicIp=ENABLED}"
+            --task-definition "$MIGRATE_TD_ARN" \
+            --network-configuration "awsvpcConfiguration={subnets=[${{ vars.ECS_SUBNETS }}],securityGroups=[${{ vars.ECS_SG_ID }}],assignPublicIp=ENABLED}" \
+            --query 'tasks[0].taskArn' --output text)
+          if [ -z "$TASK_ARN" ] || [ "$TASK_ARN" = "None" ]; then
+            echo "Failed to launch Flyway migration task" >&2
+            exit 1
+          fi
+          aws ecs wait tasks-stopped --cluster "$ECS_CLUSTER" --tasks "$TASK_ARN"
+          EXIT_CODE=$(aws ecs describe-tasks --cluster "$ECS_CLUSTER" --tasks "$TASK_ARN" \
+            --query 'tasks[0].containers[0].exitCode' --output text)
+          if [ "$EXIT_CODE" != "0" ]; then
+            echo "Flyway migration task failed with exitCode=$EXIT_CODE" >&2
+            exit 1
+          fi
 
-      - name: Rolling Deploy ECS Service (Automatic Circuit Breaker Rollback)
+      - name: Register & Rolling Deploy API Task Revision (Automatic Circuit Breaker Rollback)
         run: |
+          aws ecs describe-task-definition --task-definition "$API_TASK_FAMILY" \
+            --query 'taskDefinition' > api-td.json
+          jq --arg IMG "$IMAGE" \
+            'del(.taskDefinitionArn,.revision,.status,.requiresAttributes,.compatibilities,.registeredAt,.registeredBy)
+             | .containerDefinitions[0].image = $IMG' \
+            api-td.json > api-td-new.json
+          API_TD_ARN=$(aws ecs register-task-definition \
+            --cli-input-json file://api-td-new.json \
+            --query 'taskDefinition.taskDefinitionArn' --output text)
           aws ecs update-service \
             --cluster "$ECS_CLUSTER" \
             --service "$ECS_SERVICE" \
+            --task-definition "$API_TD_ARN" \
             --force-new-deployment
           aws ecs wait services-stable \
             --cluster "$ECS_CLUSTER" \

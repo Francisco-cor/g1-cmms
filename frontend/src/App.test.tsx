@@ -80,4 +80,18 @@ describe('G1 CMMS Full App Navigation (E4)', () => {
     fireEvent.click(screen.getByText('KPIS & ADMIN'));
     expect(screen.getByText('Reliability KPIs')).toBeTruthy();
   });
+
+  it('shows SSO sign-in prompt when backend returns 401 Unauthorized', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: false,
+        status: 401,
+        headers: { get: () => 'application/problem+json' },
+        json: async () => ({ title: 'Unauthorized', status: 401, detail: 'Authentication required' }),
+      }),
+    );
+    render(<App />);
+    await waitFor(() => expect(screen.getByText('Sign in with SSO (Keycloak)')).toBeTruthy());
+  });
 });

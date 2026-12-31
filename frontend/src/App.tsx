@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
-import { cmmsApi } from './api/client';
+import { ApiError, cmmsApi } from './api/client';
 import type {
   AssetDto,
   AssetModelDto,
   AuditLogEntryDto,
+  AuthMeDto,
   KpiReportDto,
   PartDto,
   PmPlanDto,
@@ -31,10 +32,23 @@ export function App() {
   const [kpis, setKpis] = useState<KpiReportDto | null>(null);
   const [usage, setUsage] = useState<TenantUsageSummary | null>(null);
   const [auditLog, setAuditLog] = useState<AuditLogEntryDto[]>([]);
+  const [authMe, setAuthMe] = useState<AuthMeDto | null>(null);
+  const [authRequired, setAuthRequired] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   async function refreshAll() {
     try {
+      const me = await cmmsApi.getAuthMe().catch((err) => {
+        if (err instanceof ApiError && err.status === 401) {
+          throw err;
+        }
+        return null;
+      });
+      if (me && me.authenticated) {
+        setAuthMe(me);
+      }
+      setAuthRequired(false);
+
       const [aPage, wos, ps, pms, kpi] = await Promise.all([
         cmmsApi.listAssets(),
         cmmsApi.listWorkOrders(),
@@ -60,6 +74,11 @@ export function App() {
       setAuditLog(auditEntries);
       setError(null);
     } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        setAuthRequired(true);
+        setError(null);
+        return;
+      }
       setError(err instanceof Error ? err.message : 'Failed to load data');
     }
   }
@@ -73,7 +92,11 @@ export function App() {
       <header className="topbar">
         <div>
           <h1>G1 CMMS</h1>
-          <small>Multi-Tenant Industrial Maintenance Platform (F0–F6 + E1–E5)</small>
+          <small>
+            {authMe
+              ? `${authMe.subject} · ${authMe.role} · Tenant ${authMe.tenantId.slice(0, 8)}`
+              : 'Multi-Tenant Industrial Maintenance Platform (v1.0.0)'}
+          </small>
         </div>
         <nav className="nav-tabs" aria-label="Primary navigation">
           {(
@@ -96,6 +119,15 @@ export function App() {
           ))}
         </nav>
       </header>
+
+      {authRequired && (
+        <div role="alert" className="alert-error">
+          Session required.{' '}
+          <a href="/oauth2/authorization/keycloak" style={{ color: 'inherit', fontWeight: 700 }}>
+            Sign in with SSO (Keycloak)
+          </a>
+        </div>
+      )}
 
       {error && (
         <div role="alert" className="alert-error">

@@ -47,6 +47,10 @@ variable "domain_name" {
   type    = string
   default = "api.g1-cmms.dev"
 }
+variable "keycloak_domain_name" {
+  type    = string
+  default = "auth.g1-cmms.dev"
+}
 variable "alert_email" { type = string }
 variable "api_image_tag" {
   type    = string
@@ -86,15 +90,17 @@ module "rds" {
   db_name           = "g1_cmms"
   master_username   = "g1_owner"
   master_password   = var.db_master_password
+  multi_az          = true
 }
 
 module "alb" {
-  source            = "../../modules/alb"
-  name_prefix       = local.name_prefix
-  vpc_id            = module.network.vpc_id
-  subnet_ids        = module.network.public_subnet_ids
-  security_group_id = module.network.alb_sg_id
-  certificate_arn   = var.certificate_arn
+  source               = "../../modules/alb"
+  name_prefix          = local.name_prefix
+  vpc_id               = module.network.vpc_id
+  subnet_ids           = module.network.public_subnet_ids
+  security_group_id    = module.network.alb_sg_id
+  certificate_arn      = var.certificate_arn
+  keycloak_domain_name = var.keycloak_domain_name
 }
 
 module "dns" {
@@ -118,20 +124,25 @@ module "iam" {
 }
 
 module "ecs" {
-  source               = "../../modules/ecs"
-  name_prefix          = local.name_prefix
-  aws_region           = var.aws_region
-  subnet_ids           = module.network.public_subnet_ids
-  ecs_sg_id            = module.network.ecs_sg_id
-  execution_role_arn   = module.iam.ecs_execution_role_arn
-  task_role_arn        = module.iam.ecs_task_role_arn
-  api_image            = "${module.ecr.api_repository_url}:${var.api_image_tag}"
-  api_target_group_arn = module.alb.api_target_group_arn
-  db_endpoint          = module.rds.endpoint
-  db_app_secret_arn    = module.secrets.db_app_secret_arn
-  db_owner_secret_arn  = module.secrets.db_owner_secret_arn
-  api_desired_count    = 2
-  use_spot             = false
+  source                     = "../../modules/ecs"
+  name_prefix                = local.name_prefix
+  aws_region                 = var.aws_region
+  subnet_ids                 = module.network.public_subnet_ids
+  ecs_sg_id                  = module.network.ecs_sg_id
+  execution_role_arn         = module.iam.ecs_execution_role_arn
+  task_role_arn              = module.iam.ecs_task_role_arn
+  api_image                  = "${module.ecr.api_repository_url}:${var.api_image_tag}"
+  api_target_group_arn       = module.alb.api_target_group_arn
+  keycloak_target_group_arn  = module.alb.keycloak_target_group_arn
+  db_endpoint                = module.rds.endpoint
+  db_app_secret_arn          = module.secrets.db_app_secret_arn
+  db_owner_secret_arn        = module.secrets.db_owner_secret_arn
+  keycloak_client_secret_arn = module.secrets.keycloak_client_secret_arn
+  oidc_issuer_uri            = "https://${var.keycloak_domain_name}/realms/g1-cmms"
+  keycloak_hostname          = "https://${var.keycloak_domain_name}"
+  s3_attachments_bucket      = module.s3.bucket_name
+  api_desired_count          = 2
+  use_spot                   = false
 }
 
 module "budgets" {

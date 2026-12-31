@@ -6,9 +6,14 @@ variable "execution_role_arn" { type = string }
 variable "task_role_arn" { type = string }
 variable "api_image" { type = string }
 variable "api_target_group_arn" { type = string }
+variable "keycloak_target_group_arn" { type = string }
 variable "db_endpoint" { type = string }
 variable "db_app_secret_arn" { type = string }
 variable "db_owner_secret_arn" { type = string }
+variable "keycloak_client_secret_arn" { type = string }
+variable "oidc_issuer_uri" { type = string }
+variable "keycloak_hostname" { type = string }
+variable "s3_attachments_bucket" { type = string }
 variable "api_desired_count" {
   type    = number
   default = 2
@@ -60,13 +65,17 @@ resource "aws_ecs_task_definition" "api" {
     }]
     environment = [
       { name = "DB_URL", value = "jdbc:postgresql://${var.db_endpoint}/g1_cmms" },
+      { name = "SPRING_PROFILES_ACTIVE", value = "oidc" },
       { name = "SPRING_FLYWAY_ENABLED", value = "false" },
       { name = "G1_OIDC_ENABLED", value = "true" },
+      { name = "OIDC_ISSUER_URI", value = var.oidc_issuer_uri },
+      { name = "S3_ATTACHMENTS_BUCKET", value = var.s3_attachments_bucket },
       { name = "SESSION_COOKIE_SECURE", value = "true" }
     ]
     secrets = [
       { name = "DB_APP_USERNAME", valueFrom = "${var.db_app_secret_arn}:username::" },
-      { name = "DB_APP_PASSWORD", valueFrom = "${var.db_app_secret_arn}:password::" }
+      { name = "DB_APP_PASSWORD", valueFrom = "${var.db_app_secret_arn}:password::" },
+      { name = "KEYCLOAK_CLIENT_SECRET", valueFrom = "${var.keycloak_client_secret_arn}:client_secret::" }
     ]
     logConfiguration = {
       logDriver = "awslogs"
@@ -104,6 +113,8 @@ resource "aws_ecs_task_definition" "flyway_migrate" {
       { name = "SPRING_FLYWAY_ENABLED", value = "true" }
     ]
     secrets = [
+      { name = "DB_APP_USERNAME", valueFrom = "${var.db_app_secret_arn}:username::" },
+      { name = "DB_APP_PASSWORD", valueFrom = "${var.db_app_secret_arn}:password::" },
       { name = "DB_MIGRATION_USERNAME", valueFrom = "${var.db_owner_secret_arn}:username::" },
       { name = "DB_MIGRATION_PASSWORD", valueFrom = "${var.db_owner_secret_arn}:password::" }
     ]
@@ -170,6 +181,18 @@ resource "aws_ecs_task_definition" "keycloak" {
       containerPort = 8080
       protocol      = "tcp"
     }]
+    environment = [
+      { name = "KC_DB", value = "postgres" },
+      { name = "KC_DB_URL", value = "jdbc:postgresql://${var.db_endpoint}/g1_cmms" },
+      { name = "KC_HOSTNAME", value = var.keycloak_hostname },
+      { name = "KC_PROXY_HEADERS", value = "xforwarded" },
+      { name = "KC_HTTP_ENABLED", value = "true" },
+      { name = "KC_HEALTH_ENABLED", value = "true" }
+    ]
+    secrets = [
+      { name = "KC_DB_USERNAME", valueFrom = "${var.db_owner_secret_arn}:username::" },
+      { name = "KC_DB_PASSWORD", valueFrom = "${var.db_owner_secret_arn}:password::" }
+    ]
     logConfiguration = {
       logDriver = "awslogs"
       options = {
@@ -192,6 +215,12 @@ resource "aws_ecs_service" "keycloak" {
     subnets          = var.subnet_ids
     security_groups  = [var.ecs_sg_id]
     assign_public_ip = true
+  }
+
+  load_balancer {
+    target_group_arn = var.keycloak_target_group_arn
+    container_name   = "keycloak"
+    container_port   = 8080
   }
 }
 

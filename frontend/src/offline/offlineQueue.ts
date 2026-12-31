@@ -1,6 +1,9 @@
+import { readCsrfToken } from '../api/client';
+
 /**
- * F5 Offline Technician Queue (strictly scoped to closing work orders and recording meter readings).
- * Each queued mutation carries a deterministic Idempotency-Key so retries on reconnect never duplicate writes.
+ * F5/N1 Offline Technician Queue (strictly scoped to closing work orders and recording meter readings).
+ * Each queued mutation carries a deterministic Idempotency-Key and CSRF token so retries on reconnect
+ * never duplicate writes and never fail CSRF validation.
  */
 export type OfflineMutation =
   | {
@@ -24,6 +27,7 @@ export interface FlushResult {
   synced: number;
   conflicts: Array<{ item: OfflineMutation; status: number; message: string }>;
   remaining: number;
+  authRequired: boolean;
 }
 
 const STORAGE_KEY = 'g1_cmms_offline_queue_v1';
@@ -77,8 +81,14 @@ export class OfflineSyncQueue {
     const remaining: OfflineMutation[] = [];
     const conflicts: FlushResult['conflicts'] = [];
     let synced = 0;
+    let authRequired = false;
 
-    for (const item of pending) {
+    for (let i = 0; i < pending.length; i++) {
+      const item = pending[i];
+      if (authRequired) {
+        remaining.push(item);
+        continue;
+      }
       try {
         const url =
           item.kind === 'CLOSE_WORK_ORDER'
@@ -89,18 +99,26 @@ export class OfflineSyncQueue {
             ? { to: 'COMPLETED', downtimeMin: item.downtimeMin, note: item.note }
             : { value: item.value, readAt: item.readAt };
 
+        const csrfToken = readCsrfToken();
+        const headers: Record<string, string> = {
+          'Content-Type': 'application/json',
+          'Idempotency-Key': item.idempotencyKey,
+          ...(csrfToken ? { 'X-XSRF-TOKEN': csrfToken } : {}),
+        };
+
         const res = await fetcher(url, {
           method: 'POST',
           credentials: 'include',
-          headers: {
-            'Content-Type': 'application/json',
-            'Idempotency-Key': item.idempotencyKey,
-          },
+          headers,
           body: JSON.stringify(payload),
         });
 
         if (res.ok) {
           synced++;
+        } else if (res.status === 401 || res.status === 403) {
+          // Session expired or CSRF token stale: stop flushing, preserve queue, prompt user to re-authenticate
+          authRequired = true;
+          remaining.push(item);
         } else if (res.status === 409 || res.status === 422) {
           conflicts.push({ item, status: res.status, message: `Server rejected item with HTTP ${res.status}` });
         } else {
@@ -113,7 +131,7 @@ export class OfflineSyncQueue {
     }
 
     this.save(remaining);
-    return { synced, conflicts, remaining: remaining.length };
+    return { synced, conflicts, remaining: remaining.length, authRequired };
   }
 
   private save(items: OfflineMutation[]) {

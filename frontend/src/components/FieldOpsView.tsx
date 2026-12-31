@@ -33,6 +33,9 @@ export function FieldOpsView({ onRefresh, onError }: Props) {
     const result = await queue.flush();
     setSyncResult(result);
     setQueuedItems(queue.list());
+    if (result.authRequired) {
+      onError('Session or CSRF token expired. Sign in again and retry sync.');
+    }
     if (result.synced > 0) {
       await onRefresh();
     }

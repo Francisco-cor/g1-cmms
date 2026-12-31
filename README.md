@@ -7,8 +7,9 @@
 
 > Multi-tenant Computerized Maintenance Management System (CMMS) engineered across progressive phases (`F0` → `F6` + `E1` → `E5`) — from a university CRUD baseline (`v0.0-university`) to a `v1.0.0-rc1` Spring Modulith modular monolith with forced PostgreSQL 17 Row-Level Security, Keycloak Organizations BFF, AWS Terraform IaC, transactional outbox, offline technician PWA, Pool/Silo tenancy tiers, full industrial React UI, and 93%+ verified test coverage.
 
-- **Original Spanish Roadmap:** [G1_plataforma_mantenimiento.md](./G1_plataforma_mantenimiento.md)
-- **Expanded Engineering Plans:** [IMPLEMENTATION_PLAN.md](./IMPLEMENTATION_PLAN.md) · [EXPANSION_PLAN_V2.md](./docs/EXPANSION_PLAN_V2.md)
+- **Documentation Index:** [docs/README.md](./docs/README.md)
+- **Next-Level Plan (`N1` → `N4`, `v1.0.0` GA → `v2.0.0`):** [NEXT_LEVEL_IMPLEMENTATION_PLAN.md](./docs/plans/NEXT_LEVEL_IMPLEMENTATION_PLAN.md)
+- **Historical Roadmaps & Plans:** [G1_plataforma_mantenimiento.md](./docs/plans/G1_plataforma_mantenimiento.md) · [IMPLEMENTATION_PLAN.md](./docs/plans/IMPLEMENTATION_PLAN.md) · [EXPANSION_PLAN_V2.md](./docs/plans/EXPANSION_PLAN_V2.md)
 - **Architecture Decision Records:** [ADR-001 through ADR-015](./docs/adr/)
 - **Technical Deep-Dive Article:** [Multi-Tenancy con RLS en Spring Boot 4: Lo que realmente se rompe](./docs/articles/multi-tenancy-rls-spring-boot-4.md)
 

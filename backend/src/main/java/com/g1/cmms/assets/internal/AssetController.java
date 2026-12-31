@@ -8,6 +8,7 @@ import com.g1.cmms.assets.MeterReadingDto;
 import com.g1.cmms.assets.SiteDto;
 import com.g1.cmms.shared.CursorPage;
 import com.g1.cmms.shared.DomainException;
+import com.g1.cmms.tenancy.IdempotencyService;
 import com.g1.cmms.tenancy.TenantContext;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -30,15 +31,21 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import tools.jackson.databind.ObjectMapper;
 
 @RestController
 @RequestMapping("/api/v1")
 public class AssetController {
 
     private final AssetService assetService;
+    private final IdempotencyService idempotencyService;
+    private final ObjectMapper objectMapper;
 
-    public AssetController(AssetService assetService) {
+    public AssetController(
+            AssetService assetService, IdempotencyService idempotencyService, ObjectMapper objectMapper) {
         this.assetService = assetService;
+        this.idempotencyService = idempotencyService;
+        this.objectMapper = objectMapper;
     }
 
     public record CreateAssetRequest(
@@ -143,8 +150,22 @@ public class AssetController {
     @PostMapping("/meters/{id}/readings")
     @ResponseStatus(HttpStatus.CREATED)
     @PreAuthorize("hasAnyRole('ADMIN','PLANNER','TECHNICIAN')")
-    public MeterDto recordReading(@PathVariable UUID id, @Valid @RequestBody RecordReadingRequest req) {
-        return assetService.recordReading(TenantContext.currentTenantId(), id, req.value(), req.readAt());
+    public MeterDto recordReading(
+            @PathVariable UUID id,
+            @RequestHeader(value = "Idempotency-Key", required = false) @Nullable String idempotencyKey,
+            @Valid @RequestBody RecordReadingRequest req) {
+        UUID tenantId = TenantContext.currentTenantId();
+        if (idempotencyKey != null && !idempotencyKey.isBlank()) {
+            String hash = IdempotencyService.sha256("METER_READING:" + id + ":" + objectMapper.writeValueAsString(req));
+            return idempotencyService.executeIdempotent(
+                    tenantId,
+                    idempotencyKey,
+                    hash,
+                    201,
+                    () -> assetService.recordReading(tenantId, id, req.value(), req.readAt()),
+                    MeterDto.class);
+        }
+        return assetService.recordReading(tenantId, id, req.value(), req.readAt());
     }
 
     @GetMapping("/meters/{id}/readings")

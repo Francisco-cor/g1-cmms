@@ -6,11 +6,13 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.util.Collection;
+import java.util.LinkedHashSet;
 import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
+import org.slf4j.MDC;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -35,11 +37,15 @@ public class TenantPrincipalFilter extends OncePerRequestFilter {
                 G1Principal principal = extractPrincipal(auth);
                 if (principal != null) {
                     TenantContext.set(principal.tenantId(), principal.subject(), principal.role());
+                    MDC.put("tenantId", principal.tenantId().toString());
+                    MDC.put("actor", principal.subject());
                 }
             }
             filterChain.doFilter(request, response);
         } finally {
             TenantContext.clear();
+            MDC.remove("tenantId");
+            MDC.remove("actor");
         }
     }
 
@@ -49,24 +55,28 @@ public class TenantPrincipalFilter extends OncePerRequestFilter {
             return g1;
         }
         if (p instanceof OidcUser oidc) {
-            String tid = oidc.getClaimAsString("tenant_id");
+            UUID tid = KeycloakAuthoritiesExtractor.extractTenantIdFromClaims(oidc.getClaims());
             String sub = oidc.getSubject();
-            if (tid == null || tid.isBlank() || sub == null || sub.isBlank()) {
+            if (tid == null || sub == null || sub.isBlank()) {
                 return null;
             }
-            Role role = resolveRole(auth.getAuthorities());
-            return new G1Principal(sub, UUID.fromString(tid), role, Set.of());
+            Set<GrantedAuthority> merged = new LinkedHashSet<>(auth.getAuthorities());
+            merged.addAll(KeycloakAuthoritiesExtractor.extractRolesFromClaims(oidc.getClaims()));
+            Role role = resolveRole(merged);
+            return new G1Principal(sub, tid, role, Set.of());
         }
         if (p instanceof Jwt jwt) {
-            String tid = jwt.getClaimAsString("tenant_id");
+            UUID tid = KeycloakAuthoritiesExtractor.extractTenantIdFromClaims(jwt.getClaims());
             String sub = jwt.getSubject();
-            if (tid == null || tid.isBlank() || sub == null || sub.isBlank()) {
+            if (tid == null || sub == null || sub.isBlank()) {
                 return null;
             }
             String scopeStr = jwt.getClaimAsString("scope");
-            Set<String> scopes = scopeStr == null || scopeStr.isBlank() ? Set.of() : Set.of(scopeStr.split(" "));
-            Role role = scopes.contains("suggestions:write") ? Role.SERVICE_G2 : resolveRole(auth.getAuthorities());
-            return new G1Principal(sub, UUID.fromString(tid), role, scopes);
+            Set<String> scopes = scopeStr == null || scopeStr.isBlank() ? Set.of() : Set.of(scopeStr.split(" ", -1));
+            Set<GrantedAuthority> merged = new LinkedHashSet<>(auth.getAuthorities());
+            merged.addAll(KeycloakAuthoritiesExtractor.extractRolesFromClaims(jwt.getClaims()));
+            Role role = scopes.contains("suggestions:write") ? Role.SERVICE_G2 : resolveRole(merged);
+            return new G1Principal(sub, tid, role, scopes);
         }
         return null;
     }

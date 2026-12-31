@@ -18,10 +18,11 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import java.time.Instant;
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -105,42 +106,28 @@ public class WorkOrderController {
             @RequestHeader(value = "Idempotency-Key", required = false) @Nullable String idempotencyKey,
             @Valid @RequestBody CreateWorkOrderRequest req) {
         UUID tenantId = TenantContext.currentTenantId();
+        WorkOrderType type = req.type() != null ? req.type() : WorkOrderType.CORRECTIVE;
+        String actor = TenantContext.currentActor();
+        WorkOrderService.CreateWorkOrderCommand cmd = new WorkOrderService.CreateWorkOrderCommand(
+                req.assetId(),
+                type,
+                req.title(),
+                req.description(),
+                req.priority(),
+                req.assignedTo(),
+                req.dueAt(),
+                req.taskDescriptions());
         if (idempotencyKey != null && !idempotencyKey.isBlank()) {
             String hash = IdempotencyService.sha256("CREATE:" + objectMapper.writeValueAsString(req));
-            Optional<IdempotencyService.CachedResponse> cached =
-                    idempotencyService.findValid(tenantId, idempotencyKey, hash);
-            if (cached.isPresent()) {
-                return objectMapper.readValue(cached.get().body(), WorkOrderDto.class);
-            }
-            WorkOrderType type = req.type() != null ? req.type() : WorkOrderType.CORRECTIVE;
-            WorkOrderDto created = workOrderService.createWorkOrder(
+            return idempotencyService.executeIdempotent(
                     tenantId,
-                    new WorkOrderService.CreateWorkOrderCommand(
-                            req.assetId(),
-                            type,
-                            req.title(),
-                            req.description(),
-                            req.priority(),
-                            req.assignedTo(),
-                            req.dueAt(),
-                            req.taskDescriptions()),
-                    TenantContext.currentActor());
-            idempotencyService.store(tenantId, idempotencyKey, hash, 201, objectMapper.writeValueAsString(created));
-            return created;
+                    idempotencyKey,
+                    hash,
+                    201,
+                    () -> workOrderService.createWorkOrder(tenantId, cmd, actor),
+                    WorkOrderDto.class);
         }
-        WorkOrderType type = req.type() != null ? req.type() : WorkOrderType.CORRECTIVE;
-        return workOrderService.createWorkOrder(
-                tenantId,
-                new WorkOrderService.CreateWorkOrderCommand(
-                        req.assetId(),
-                        type,
-                        req.title(),
-                        req.description(),
-                        req.priority(),
-                        req.assignedTo(),
-                        req.dueAt(),
-                        req.taskDescriptions()),
-                TenantContext.currentActor());
+        return workOrderService.createWorkOrder(tenantId, cmd, actor);
     }
 
     @PostMapping("/work-orders/{id}/transitions")
@@ -150,44 +137,28 @@ public class WorkOrderController {
             @RequestHeader(value = "Idempotency-Key", required = false) @Nullable String idempotencyKey,
             @Valid @RequestBody TransitionRequest req) {
         UUID tenantId = TenantContext.currentTenantId();
+        String actor = TenantContext.currentActor();
+        WorkOrderService.TransitionCommand cmd = new WorkOrderService.TransitionCommand(
+                req.to(),
+                req.holdReason(),
+                req.note(),
+                req.assignedTo(),
+                req.failureModeId(),
+                req.causeId(),
+                req.mechanismId(),
+                req.remedyId(),
+                req.downtimeMin());
         if (idempotencyKey != null && !idempotencyKey.isBlank()) {
             String hash = IdempotencyService.sha256("TRANSITION:" + id + ":" + objectMapper.writeValueAsString(req));
-            Optional<IdempotencyService.CachedResponse> cached =
-                    idempotencyService.findValid(tenantId, idempotencyKey, hash);
-            if (cached.isPresent()) {
-                return objectMapper.readValue(cached.get().body(), WorkOrderDto.class);
-            }
-            WorkOrderDto updated = workOrderService.transition(
+            return idempotencyService.executeIdempotent(
                     tenantId,
-                    id,
-                    new WorkOrderService.TransitionCommand(
-                            req.to(),
-                            req.holdReason(),
-                            req.note(),
-                            req.assignedTo(),
-                            req.failureModeId(),
-                            req.causeId(),
-                            req.mechanismId(),
-                            req.remedyId(),
-                            req.downtimeMin()),
-                    TenantContext.currentActor());
-            idempotencyService.store(tenantId, idempotencyKey, hash, 200, objectMapper.writeValueAsString(updated));
-            return updated;
+                    idempotencyKey,
+                    hash,
+                    200,
+                    () -> workOrderService.transition(tenantId, id, cmd, actor),
+                    WorkOrderDto.class);
         }
-        return workOrderService.transition(
-                tenantId,
-                id,
-                new WorkOrderService.TransitionCommand(
-                        req.to(),
-                        req.holdReason(),
-                        req.note(),
-                        req.assignedTo(),
-                        req.failureModeId(),
-                        req.causeId(),
-                        req.mechanismId(),
-                        req.remedyId(),
-                        req.downtimeMin()),
-                TenantContext.currentActor());
+        return workOrderService.transition(tenantId, id, cmd, actor);
     }
 
     @GetMapping("/work-orders/{id}/events")
@@ -225,14 +196,32 @@ public class WorkOrderController {
 
     @PatchMapping("/work-orders/{id}")
     @PreAuthorize("hasAnyRole('ADMIN','PLANNER')")
-    public WorkOrderDto patch(@PathVariable UUID id, @Valid @RequestBody PatchWorkOrderRequest req) {
-        return workOrderService.patchWorkOrder(
+    public ResponseEntity<WorkOrderDto> patch(
+            @PathVariable UUID id,
+            @RequestHeader(value = HttpHeaders.IF_MATCH, required = false) @Nullable String ifMatch,
+            @Valid @RequestBody PatchWorkOrderRequest req) {
+        Long expectedVersion = parseEtag(ifMatch);
+        WorkOrderDto updated = workOrderService.patchWorkOrder(
                 TenantContext.currentTenantId(),
                 id,
                 req.priority(),
                 req.assignedTo(),
                 req.dueAt(),
+                expectedVersion,
                 TenantContext.currentActor());
+        return ResponseEntity.ok().eTag("\"" + updated.version() + "\"").body(updated);
+    }
+
+    private static @Nullable Long parseEtag(@Nullable String ifMatch) {
+        if (ifMatch == null || ifMatch.isBlank()) {
+            return null;
+        }
+        String cleaned = ifMatch.trim().replace("W/", "").replace("\"", "");
+        try {
+            return Long.parseLong(cleaned);
+        } catch (NumberFormatException ex) {
+            throw new DomainException.PreconditionFailedException("Malformed If-Match ETag: " + ifMatch);
+        }
     }
 
     @GetMapping("/work-orders/{id}/tasks")

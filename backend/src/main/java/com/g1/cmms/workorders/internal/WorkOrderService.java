@@ -42,6 +42,7 @@ public class WorkOrderService implements WorkOrderFacade {
 
     private static final long MAX_ATTACHMENT_BYTES = 10L * 1024L * 1024L;
     private static final List<String> ALLOWED_CONTENT_TYPES = List.of("image/jpeg", "image/png", "application/pdf");
+    private static final List<String> ALLOWED_PRIORITIES = List.of("LOW", "MEDIUM", "HIGH", "CRITICAL");
 
     private final JdbcClient jdbc;
     private final AssetFacade assetFacade;
@@ -100,8 +101,12 @@ public class WorkOrderService implements WorkOrderFacade {
         UUID id = UUID.randomUUID();
         String number = counterService.nextWorkOrderNumber(tenantId);
         String priority = cmd.priority() != null && !cmd.priority().isBlank()
-                ? cmd.priority().toUpperCase(Locale.ROOT)
+                ? cmd.priority().trim().toUpperCase(Locale.ROOT)
                 : "MEDIUM";
+        if (!ALLOWED_PRIORITIES.contains(priority)) {
+            throw new DomainException.BadRequestException(
+                    "Invalid priority: " + priority + " (allowed: LOW, MEDIUM, HIGH, CRITICAL)");
+        }
         Instant now = Instant.now();
 
         jdbc.sql("""
@@ -427,28 +432,42 @@ public class WorkOrderService implements WorkOrderFacade {
             @Nullable String priority,
             @Nullable String assignedTo,
             @Nullable Instant dueAt,
+            @Nullable Long expectedVersion,
             String actor) {
         WorkOrderDto current = findById(tenantId, id)
                 .orElseThrow(() -> new DomainException.NotFoundException("Work order not found: " + id));
         if (current.status() == WorkOrderStatus.CLOSED || current.status() == WorkOrderStatus.CANCELLED) {
             throw new DomainException.ConflictException("Cannot edit " + current.status() + " work order");
         }
+        if (expectedVersion != null && current.version() != expectedVersion) {
+            throw new DomainException.PreconditionFailedException(
+                    "ETag mismatch: expected version " + expectedVersion + ", actual " + current.version());
+        }
         String nextPriority =
                 priority != null && !priority.isBlank() ? priority.trim().toUpperCase(Locale.ROOT) : current.priority();
+        if (!ALLOWED_PRIORITIES.contains(nextPriority)) {
+            throw new DomainException.BadRequestException(
+                    "Invalid priority: " + nextPriority + " (allowed: LOW, MEDIUM, HIGH, CRITICAL)");
+        }
         String nextAssigned = assignedTo != null ? assignedTo.trim() : current.assignedTo();
         Instant nextDue = dueAt != null ? dueAt : current.dueAt();
 
-        jdbc.sql("""
+        int updated = jdbc.sql("""
                         UPDATE work_orders
                         SET priority = :priority, assigned_to = :assignedTo, due_at = :dueAt, version = version + 1
-                        WHERE tenant_id = :tenantId AND id = :id
+                        WHERE tenant_id = :tenantId AND id = :id AND version = :version
                         """)
                 .param("priority", nextPriority)
                 .param("assignedTo", nextAssigned)
                 .param("dueAt", nextDue != null ? Timestamp.from(nextDue) : null)
                 .param("tenantId", tenantId)
                 .param("id", id)
+                .param("version", current.version())
                 .update();
+        if (updated == 0) {
+            throw new DomainException.PreconditionFailedException(
+                    "Concurrent modification detected for work order " + id);
+        }
         auditService.record(
                 tenantId,
                 actor,
@@ -541,8 +560,14 @@ public class WorkOrderService implements WorkOrderFacade {
     @Transactional
     public WorkOrderAttachmentDto presignAttachment(
             UUID tenantId, UUID workOrderId, String fileName, String contentType, long sizeBytes, String actor) {
-        if (findById(tenantId, workOrderId).isEmpty()) {
-            throw new DomainException.NotFoundException("Work order not found: " + workOrderId);
+        WorkOrderDto wo = findById(tenantId, workOrderId)
+                .orElseThrow(() -> new DomainException.NotFoundException("Work order not found: " + workOrderId));
+        if (TenantContext.currentRole() == Role.TECHNICIAN && !actor.equals(wo.assignedTo())) {
+            throw new DomainException.ForbiddenException(
+                    "Technicians may only upload attachments to assigned work orders");
+        }
+        if (wo.status() == WorkOrderStatus.CLOSED || wo.status() == WorkOrderStatus.CANCELLED) {
+            throw new DomainException.ConflictException("Cannot attach files to " + wo.status() + " work order");
         }
         String normalizedMime = contentType.trim().toLowerCase(Locale.ROOT);
         if (!ALLOWED_CONTENT_TYPES.contains(normalizedMime)) {
@@ -552,6 +577,9 @@ public class WorkOrderService implements WorkOrderFacade {
         if (sizeBytes <= 0 || sizeBytes > MAX_ATTACHMENT_BYTES) {
             throw new DomainException.BadRequestException("Attachment size must be between 1 byte and 10 MB");
         }
+        long mbRoundedUp = Math.max(1L, (sizeBytes + (1024L * 1024L) - 1L) / (1024L * 1024L));
+        quotaEnforcementService.checkStorageQuota(tenantId, mbRoundedUp);
+
         String safeName = fileName.trim().replaceAll("[^a-zA-Z0-9._-]", "_");
         UUID id = UUID.randomUUID();
         String s3Key = "tenants/" + tenantId + "/work-orders/" + workOrderId + "/" + id + "-" + safeName;
@@ -574,7 +602,6 @@ public class WorkOrderService implements WorkOrderFacade {
                 .param("at", Timestamp.from(now))
                 .update();
 
-        long mbRoundedUp = Math.max(1L, (sizeBytes + (1024L * 1024L) - 1L) / (1024L * 1024L));
         jdbc.sql("""
                         INSERT INTO tenant_usage_events (id, tenant_id, metric, quantity, recorded_at)
                         VALUES (:id, :tenantId, 'STORAGE_MB', :qty, :at)

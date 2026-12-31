@@ -196,6 +196,15 @@ public class AssetService implements AssetFacade {
         if (assetId.equals(newParent)) {
             throw new DomainException.ConflictException("Asset cannot be its own parent");
         }
+        if (cmd.parentId() != null) {
+            if (!existsForTenant(tenantId, cmd.parentId())) {
+                throw new DomainException.NotFoundException("Parent asset not found: " + cmd.parentId());
+            }
+            if (isDescendant(tenantId, assetId, cmd.parentId())) {
+                throw new DomainException.ConflictException(
+                        "Asset hierarchy cycle detected: cannot set descendant " + cmd.parentId() + " as parent");
+            }
+        }
 
         int updated = jdbc.sql("""
                         UPDATE assets
@@ -233,8 +242,10 @@ public class AssetService implements AssetFacade {
                             FROM assets a
                             JOIN tree t ON a.parent_id = t.id
                             WHERE a.tenant_id = :tenantId
-                        )
-                        SELECT * FROM tree
+                        ) CYCLE id SET is_cycle USING path
+                        SELECT id, tenant_id, site_id, parent_id, asset_model_id, code, name, serial, criticality, status, created_at, version
+                        FROM tree
+                        WHERE NOT is_cycle
                         """)
                 .param("tenantId", tenantId)
                 .param("rootId", rootId)
@@ -258,6 +269,25 @@ public class AssetService implements AssetFacade {
             throw new DomainException.NotFoundException("Asset root not found: " + rootId);
         }
         return buildNode(root, byParent);
+    }
+
+    private boolean isDescendant(UUID tenantId, UUID ancestorId, UUID candidateId) {
+        Integer matches = jdbc.sql("""
+                        WITH RECURSIVE subtree AS (
+                            SELECT id FROM assets WHERE tenant_id = :tenantId AND parent_id = :ancestorId
+                            UNION ALL
+                            SELECT a.id FROM assets a
+                            JOIN subtree s ON a.parent_id = s.id
+                            WHERE a.tenant_id = :tenantId
+                        ) CYCLE id SET is_cycle USING path
+                        SELECT COUNT(*) FROM subtree WHERE NOT is_cycle AND id = :candidateId
+                        """)
+                .param("tenantId", tenantId)
+                .param("ancestorId", ancestorId)
+                .param("candidateId", candidateId)
+                .query(Integer.class)
+                .single();
+        return matches > 0;
     }
 
     private AssetTreeNode buildNode(AssetDto node, Map<UUID, List<AssetDto>> byParent) {

@@ -170,4 +170,57 @@ class SecurityBffAndAuthTest extends PostgresTestBase {
         org.assertj.core.api.Assertions.assertThatCode(() -> new BenchAuthFilter(false))
                 .doesNotThrowAnyException();
     }
+
+    @Test
+    void keycloakRealmRolesAndOrganizationsClaimsExtractWithoutSyntheticAuthorities() {
+        // 1. OidcUser with Keycloak realm_access.roles + Organizations tenant_id attribute (no ROLE_* in authorities)
+        OidcIdToken idToken = new OidcIdToken(
+                "kc-id-token",
+                Instant.now(),
+                Instant.now().plusSeconds(3600),
+                Map.of(
+                        "sub",
+                        "kc-org-admin",
+                        "realm_access",
+                        Map.of("roles", List.of("ADMIN")),
+                        "organization",
+                        Map.of("plant-alpha", Map.of("tenant_id", List.of(TENANT_A.toString())))));
+        var oidcUser = new DefaultOidcUser(List.of(new SimpleGrantedAuthority("OIDC_USER")), idToken);
+        var oidcAuth = new UsernamePasswordAuthenticationToken(oidcUser, "N/A", oidcUser.getAuthorities());
+
+        G1Principal extractedOidc = TenantPrincipalFilter.extractPrincipal(oidcAuth);
+        assertThat(extractedOidc).isNotNull();
+        assertThat(extractedOidc.tenantId()).isEqualTo(TENANT_A);
+        assertThat(extractedOidc.role()).isEqualTo(Role.ADMIN);
+
+        // 2. JwtAuthenticationConverter maps realm_access.roles -> ROLE_PLANNER
+        Jwt jwt = new Jwt(
+                "kc-jwt",
+                Instant.now(),
+                Instant.now().plusSeconds(600),
+                Map.of("alg", "RS256"),
+                Map.of(
+                        "sub",
+                        "kc-jwt-planner",
+                        "tenant_id",
+                        TENANT_B.toString(),
+                        "realm_access",
+                        Map.of("roles", List.of("planner"))));
+        var converted =
+                KeycloakAuthoritiesExtractor.jwtAuthenticationConverter().convert(jwt);
+        assertThat(converted).isNotNull();
+        assertThat(converted.getAuthorities()).extracting("authority").contains("ROLE_PLANNER");
+        G1Principal extractedJwt = TenantPrincipalFilter.extractPrincipal(converted);
+        assertThat(extractedJwt).isNotNull();
+        assertThat(extractedJwt.tenantId()).isEqualTo(TENANT_B);
+        assertThat(extractedJwt.role()).isEqualTo(Role.PLANNER);
+    }
+
+    @Test
+    void actuatorPrometheusRequiresAdminRoleWhileHealthRemainsPublic() throws Exception {
+        mvc.perform(get("/actuator/health")).andExpect(status().isOk());
+        mvc.perform(get("/actuator/prometheus")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/actuator/prometheus").with(TestAuth.as(TENANT_A, "viewer-a", Role.VIEWER)))
+                .andExpect(status().isForbidden());
+    }
 }

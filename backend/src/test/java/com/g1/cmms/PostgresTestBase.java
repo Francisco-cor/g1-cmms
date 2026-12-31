@@ -80,7 +80,8 @@ public abstract class PostgresTestBase {
                                    work_order_tasks, work_order_events, work_orders,
                                    meter_readings, meters, assets, asset_models, sites,
                                    failure_taxonomy, counters, audit_log, users,
-                                   tenant_quotas, tenant_usage_events RESTART IDENTITY CASCADE
+                                   tenant_feature_flags, tenant_quotas, tenant_usage_events,
+                                   idempotency_keys RESTART IDENTITY CASCADE
                     """);
             st.execute("""
                     INSERT INTO tenants (id, slug, name, plan)

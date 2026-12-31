@@ -173,6 +173,7 @@ public class MeteringAndLifecycleController {
                 "counters",
                 "idempotency_keys",
                 "tenant_usage_events",
+                "tenant_feature_flags",
                 "tenant_quotas",
                 "audit_log",
                 "users");
@@ -229,6 +230,21 @@ public class MeteringAndLifecycleController {
                         WHERE tenant_id = :t AND metric = 'STORAGE_MB'
                         """).param("t", tenantId).query(Long.class).single();
 
+        TenantQuotaDto quota = jdbc.sql("""
+                        SELECT tenant_id, isolation_tier, max_work_orders_month, max_storage_mb, max_ai_calls_month
+                        FROM tenant_quotas
+                        WHERE tenant_id = :t
+                        """)
+                .param("t", tenantId)
+                .query((rs, i) -> new TenantQuotaDto(
+                        rs.getObject("tenant_id", UUID.class),
+                        TenancyTier.valueOf(rs.getString("isolation_tier")),
+                        rs.getInt("max_work_orders_month"),
+                        rs.getInt("max_storage_mb"),
+                        rs.getInt("max_ai_calls_month")))
+                .optional()
+                .orElse(new TenantQuotaDto(tenantId, TenancyTier.POOL, 1000, 5120, 500));
+
         // Amortized base share ($2.50/tenant @ 40 tenants on ~$100 AWS footprint) + variable usage
         double estCost =
                 Math.round((2.50 + wos * 0.002 + aiCalls * 0.005 + (storageMb / 1024.0) * 0.023) * 100.0) / 100.0;
@@ -238,6 +254,7 @@ public class MeteringAndLifecycleController {
                 "offline_pwa_v2", flagService.isEnabled(tenantId, "offline_pwa_v2", true),
                 "silo_routing_enabled", flagService.isEnabled(tenantId, "silo_routing_enabled", false));
 
-        return new TenantUsageSummary(tenantId, wos, aiCalls, storageMb, 1000, 500, estCost, flags);
+        return new TenantUsageSummary(
+                tenantId, wos, aiCalls, storageMb, quota.maxWorkOrdersMonth(), quota.maxAiCallsMonth(), estCost, flags);
     }
 }

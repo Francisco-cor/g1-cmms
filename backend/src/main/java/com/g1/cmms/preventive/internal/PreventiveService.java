@@ -20,8 +20,9 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.context.event.EventListener;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -30,6 +31,9 @@ import tools.jackson.databind.ObjectMapper;
 
 @Service
 public class PreventiveService {
+
+    private static final Logger log = LoggerFactory.getLogger(PreventiveService.class);
+    private static final int MAX_METER_CATCHUP_BUCKETS = 10;
 
     private final JdbcClient jdbc;
     private final AssetFacade assetFacade;
@@ -189,8 +193,9 @@ public class PreventiveService {
     @EventListener
     @Transactional
     public void onMeterReading(MeterReadingRecordedEvent event) {
-        List<PmPlanDto> meterPlans = jdbc.sql("""
+        List<MeterPlanRow> meterPlans = jdbc.sql("""
                         SELECT id, tenant_id, asset_id, name, trigger_type, rrule, meter_id, every_units,
+                               COALESCE(last_triggered_reading, 0) AS last_triggered_reading,
                                lead_days, task_template::text AS task_template_json, next_due_at, active
                         FROM pm_plans
                         WHERE tenant_id = :tenantId
@@ -200,26 +205,46 @@ public class PreventiveService {
                         """)
                 .param("tenantId", event.tenantId())
                 .param("meterId", event.meterId())
-                .query(this::mapPlan)
+                .query((rs, i) -> new MeterPlanRow(mapPlan(rs, i), rs.getDouble("last_triggered_reading")))
                 .list();
 
-        for (PmPlanDto plan : meterPlans) {
+        for (MeterPlanRow row : meterPlans) {
+            PmPlanDto plan = row.plan();
             Double every = plan.everyUnits();
             if (every == null || every <= 0) {
                 continue;
             }
-            long bucket = (long) Math.floor(event.value() / every);
-            if (bucket >= 1) {
-                String dueKey = "METER-" + bucket;
-                createOccurrenceIfAbsent(event.tenantId(), plan, dueKey, event.readAt());
-                jdbc.sql("UPDATE pm_plans SET last_triggered_reading = :val WHERE tenant_id = :tenantId AND id = :id")
-                        .param("val", bucket * every)
-                        .param("tenantId", event.tenantId())
-                        .param("id", plan.id())
-                        .update();
+            long endBucket = (long) Math.floor(event.value() / every);
+            long previousBucket = (long) Math.floor(row.lastTriggeredReading() / every);
+            if (endBucket < 1 || endBucket <= previousBucket) {
+                continue;
             }
+            long startBucket = Math.max(1L, previousBucket + 1L);
+            if (endBucket - startBucket + 1 > MAX_METER_CATCHUP_BUCKETS) {
+                log.warn(
+                        "Meter reading jump for plan {} spans {} buckets; capping catch-up to latest {}",
+                        plan.id(),
+                        endBucket - startBucket + 1,
+                        MAX_METER_CATCHUP_BUCKETS);
+                startBucket = endBucket - MAX_METER_CATCHUP_BUCKETS + 1;
+            }
+            for (long b = startBucket; b <= endBucket; b++) {
+                String dueKey = "METER-" + b;
+                createOccurrenceIfAbsent(event.tenantId(), plan, dueKey, event.readAt());
+            }
+            jdbc.sql("""
+                            UPDATE pm_plans
+                            SET last_triggered_reading = GREATEST(COALESCE(last_triggered_reading, 0), :val)
+                            WHERE tenant_id = :tenantId AND id = :id
+                            """)
+                    .param("val", endBucket * every)
+                    .param("tenantId", event.tenantId())
+                    .param("id", plan.id())
+                    .update();
         }
     }
+
+    private record MeterPlanRow(PmPlanDto plan, double lastTriggeredReading) {}
 
     @Transactional
     public PmPlanDto patchPlan(
@@ -259,16 +284,21 @@ public class PreventiveService {
 
     private Optional<WorkOrderDto> createOccurrenceIfAbsent(
             UUID tenantId, PmPlanDto plan, String dueKey, Instant dueAt) {
-        Integer existing = jdbc.sql("""
-                        SELECT COUNT(*) FROM pm_occurrences
-                        WHERE tenant_id = :tenantId AND pm_plan_id = :planId AND due_key = :dueKey
+        // Atomically claim (pm_plan_id, due_key) first so concurrent runs never abort the PG transaction or create
+        // orphan WOs
+        Optional<UUID> claimedId = jdbc.sql("""
+                        INSERT INTO pm_occurrences (id, tenant_id, pm_plan_id, due_key)
+                        VALUES (:id, :tenantId, :planId, :dueKey)
+                        ON CONFLICT (pm_plan_id, due_key) DO NOTHING
+                        RETURNING id
                         """)
+                .param("id", UUID.randomUUID())
                 .param("tenantId", tenantId)
                 .param("planId", plan.id())
                 .param("dueKey", dueKey)
-                .query(Integer.class)
-                .single();
-        if (existing > 0) {
+                .query(UUID.class)
+                .optional();
+        if (claimedId.isEmpty()) {
             return Optional.empty();
         }
 
@@ -281,21 +311,16 @@ public class PreventiveService {
                 plan.taskTemplate(),
                 "pm-scheduler");
 
-        try {
-            jdbc.sql("""
-                            INSERT INTO pm_occurrences (id, tenant_id, pm_plan_id, due_key, work_order_id)
-                            VALUES (:id, :tenantId, :planId, :dueKey, :woId)
-                            """)
-                    .param("id", UUID.randomUUID())
-                    .param("tenantId", tenantId)
-                    .param("planId", plan.id())
-                    .param("dueKey", dueKey)
-                    .param("woId", wo.id())
-                    .update();
-            return Optional.of(wo);
-        } catch (DataIntegrityViolationException ex) {
-            return Optional.empty();
-        }
+        jdbc.sql("""
+                        UPDATE pm_occurrences
+                        SET work_order_id = :woId
+                        WHERE tenant_id = :tenantId AND id = :occId
+                        """)
+                .param("woId", wo.id())
+                .param("tenantId", tenantId)
+                .param("occId", claimedId.get())
+                .update();
+        return Optional.of(wo);
     }
 
     private PmPlanDto mapPlan(ResultSet rs, int i) throws SQLException {
